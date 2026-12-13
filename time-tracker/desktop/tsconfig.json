@@ -1,0 +1,13 @@
+{
+    "compilerOptions": {
+        "target": "ES2022",
+        "module": "ESNext",
+        "moduleResolution": "bundler",
+        "rootDir": "../src/shared/dragon",
+        "outDir": "../dist_study_data/renderer",
+        "strict": true,
+        "skipLibCheck": true,
+        "types": []
+    },
+    "include": ["../src/shared/dragon/*.ts"]
+}

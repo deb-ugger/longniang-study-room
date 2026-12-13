@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; media-src 'self'; img-src 'self' data:">
+<title>龙娘自习室</title><link rel="stylesheet" href="studio.css"></head>
+<body class="studio">
+<header>
+  <strong><img src="../public/images/longniang-48.png" width="32" height="32" alt=""> 龙娘自习室</strong>
+  <div id="connection"><span id="edge">Edge</span><span id="chrome">Chrome</span>
+  <button class="link" id="connect">连接浏览器</button></div>
+  <div class="window-buttons">
+    <button aria-label="最小化" data-send="minimize">―</button>
+    <button aria-label="最大化或还原" data-send="maximize">□</button>
+    <button aria-label="关闭到任务栏" title="最小化到任务栏" data-send="minimize">×</button>
+  </div>
+</header>
+<main>
+  <section class="hero">
+    <div class="moon"></div>
+    <div class="clouds"></div>
+    <video class="mascot" src="../dist_prod/static/images/375-idle03.webm" autoplay muted loop playsinline></video>
+    <div class="greeting">
+      <div id="state"><i></i><span id="stateText">正在连接</span></div>
+      <h1 id="headline">龙娘陪你自习</h1>
+      <p id="activity"></p>
+      <div id="timeActions"><button id="focusButton">✦　开始专注</button><button hidden id="focusPause">暂停</button><button hidden id="skip">跳过休息</button><button hidden id="stop">结束</button></div>
+    </div>
+    <div class="controls">
+      <button class="primary" id="toggle" disabled>正在连接</button>
+      <div class="segment" id="mode" aria-label="桌宠位置">
+        <button data-value="web">仅网页</button><button data-value="desktop">常驻桌面</button>
+      </div>
+      <div id="webOptions" hidden></div>
+    </div>
+  </section>
+  <div class="overview">
+    <section class="summary paper">
+      <div class="heading"><h2 id="summaryTitle">今日时长</h2>
+        <div class="segment" id="period"><button data-value="1">今天</button><button data-value="7">近七天</button></div>
+      </div>
+      <div class="donut-area">
+        <div class="ring"><div><strong id="total">00:00:00</strong><small>前台总时长</small></div></div>
+        <div id="legend"></div>
+      </div>
+    </section>
+    <section class="trend paper">
+      <div class="heading"><h2>七天足迹</h2><small id="chartInfo"></small></div>
+      <div id="bars"></div>
+    </section>
+  </div>
+  <section class="paper records">
+    <div class="heading">
+      <h2>网站与应用 <small id="count"></small></h2>
+      <div class="segment" id="filter"><button data-value="全部">全部</button><button data-value="网站">网站</button><button data-value="应用">应用</button></div>
+      <input type="search" id="search" placeholder="查找网站或应用" aria-label="查找网站或应用">
+    </div>
+    <div class="grid column"><span>名称</span><span>来源</span><span>分类</span><span title="包含与前台重叠的播放时间，单独统计">媒体播放 ⓘ</span><span>前台时长</span></div>
+    <div id="list"></div>
+  </section>
+  <footer><span id="hint">娱乐满 2 分钟提醒</span><button id="exit" class="link" data-send="exit">退出自习室</button></footer>
+</main>
+<dialog id="focusSetup">
+  <form id="clockForm">
+    <div class="heading"><h2>选择专注方式</h2><button type="button" class="link" data-close aria-label="关闭">×</button></div>
+    <div id="methods">
+      <button type="button" data-method="focus" aria-pressed="true"><span>🎯</span><b>深度专注</b><small>一段连续的专注时间</small></button>
+      <button type="button" data-method="pomodoro" aria-pressed="false"><span>🍅</span><b>番茄钟</b><small>专注与休息交替</small></button>
+    </div>
+    <div id="durations">
+      <label>专注（分钟）<input id="minutes" type="number" min="1" max="360" required value="45"></label>
+      <label hidden>休息（分钟）<input id="rest" type="number" min="1" max="120" required value="5"></label>
+      <label hidden>轮数<input id="rounds" type="number" min="1" max="20" required value="4"></label>
+    </div>
+    <label>专注时拦截的网站（选填）<input id="sites" placeholder="例如 bilibili.com, douyin.com"></label>
+    <small>多个域名用逗号分隔。已连接的浏览器在休息时自动放行。</small>
+    <p id="clockError" role="alert"></p>
+    <button class="primary" type="submit">开始计时</button>
+  </form>
+</dialog>
+<div id="message" role="status" hidden></div>
+<dialog id="guide">
+  <h2>连接浏览器</h2>
+  <p>在扩展管理页开启开发人员模式，选择「加载解压缩的扩展」，粘贴文件夹路径。已经安装过，点龙娘扩展的「重新加载」即可。</p>
+  <div class="actions"><button data-browser="Edge">打开 Edge</button><button data-browser="Chrome">打开 Chrome</button><button data-send="folder">查看文件夹</button></div>
+  <p>刷新已打开的网页。新标签页和浏览器设置页不计时。</p>
+  <div class="actions"><button id="copy">复制文件夹路径</button><button class="primary" data-close>知道了</button></div>
+</dialog>
+<dialog id="classification"><h2 id="siteName"></h2><div id="breakdown"></div>
+<p>设置该站点或应用的分类，历史记录和新记录都会一起显示。选择「自动」恢复原有分类。</p>
+<div class="actions" id="categories"></div><button class="link" data-close>取消</button></dialog>
+<dialog id="confirmExit" aria-labelledby="exitTitle">
+  <h2 id="exitTitle">要退出龙娘自习室吗？</h2>
+  <p id="exitNote">退出后，监督计时会停止，龙娘也会离开。想继续计时，可以点右上角的 × 最小化。</p>
+  <div class="actions">
+    <button class="primary" id="cancelExit" autofocus data-close>取消</button>
+    <button id="leaveStudio">确认退出</button>
+  </div>
+</dialog>
+<script src="studio.js"></script>
+</body></html>

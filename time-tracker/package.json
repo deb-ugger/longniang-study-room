@@ -1,0 +1,77 @@
+{
+    "name": "longniang-study-room",
+    "private": true,
+    "version": "1.0.0",
+    "description": "龙娘自习室 · Windows 学习计时、浏览器统计和互动桌宠",
+    "homepage": "https://github.com/deb-ugger/longniang-study-room",
+    "type": "module",
+    "scripts": {
+        "pure-install": "npm install --include=optional --ignore-scripts",
+        "dev": "rspack --config=rspack/rspack.dev.ts --watch",
+        "dev:firefox": "rspack --config=rspack/rspack.dev.firefox.ts --watch",
+        "dev:safari": "rspack --config=rspack/rspack.dev.safari.ts --watch",
+        "dev:e2e": "rspack --config=rspack/rspack.e2e.ts",
+        "analyze": "rspack --config=rspack/rspack.analyze.ts",
+        "build": "tsc -p desktop && rspack --config=rspack/rspack.prod.ts",
+        "build:firefox": "rspack --config=rspack/rspack.prod.firefox.ts",
+        "build:safari": "rspack --config=rspack/rspack.prod.safari.ts",
+        "test": "rstest --config test/rstest.config.mts",
+        "test-c": "rstest --config test/rstest.config.mts --coverage --reporter=junit",
+        "test-e2e": "rstest --config test-e2e/rstest.config.mts",
+        "prepare": "husky"
+    },
+    "author": {
+        "name": "龙娘自习室"
+    },
+    "repository": {
+        "url": "https://github.com/deb-ugger/longniang-study-room"
+    },
+    "license": "MIT",
+    "devDependencies": {
+        "@commitlint/types": "^21.2.3",
+        "@crowdin/crowdin-api-client": "^1.60.0",
+        "@emotion/babel-plugin": "^11.13.5",
+        "@rsdoctor/rspack-plugin": "^1.6.5",
+        "@rspack/cli": "^2.3.3",
+        "@rspack/core": "^2.3.3",
+        "@rstest/core": "^0.12.6",
+        "@rstest/coverage-istanbul": "^0.12.6",
+        "@types/chrome": "0.3.7",
+        "@types/decompress": "^4.2.7",
+        "@types/firefox-webext-browser": "^143.0.1",
+        "@types/node": "^26.6.6",
+        "@vue/babel-plugin-jsx": "^3.0.0",
+        "babel-loader": "^10.1.1",
+        "commitlint": "^21.2.4",
+        "css-loader": "^7.1.5",
+        "decompress": "^4.2.1",
+        "electron": "43.3.0",
+        "fake-indexeddb": "^6.2.8",
+        "hash.js": "^1.1.7",
+        "husky": "^9.1.7",
+        "jsdom": "^31.0.1",
+        "jszip": "^3.10.2",
+        "knip": "^6.48.0",
+        "postcss": "^8.5.33",
+        "postcss-loader": "^8.2.2",
+        "postcss-rtlcss": "^6.0.0",
+        "puppeteer": "^25.18.1",
+        "ts-checker-rspack-plugin": "^1.8.0",
+        "tsx": "^4.23.15",
+        "typescript": "7.0.2",
+        "unplugin-element-plus": "^0.11.2"
+    },
+    "dependencies": {
+        "@element-plus/icons-vue": "^2.3.2",
+        "@emotion/css": "^11.13.5",
+        "echarts": "^6.1.0",
+        "element-plus": "2.14.8",
+        "qrcode-generator": "^2.0.4",
+        "typescript-guard": "0.2.6",
+        "vue": "^3.5.46",
+        "vue-router": "^5.5.1"
+    },
+    "engines": {
+        "node": ">=22"
+    }
+}

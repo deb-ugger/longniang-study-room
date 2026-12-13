@@ -1,0 +1,6 @@
+# Keep personal files outside the application source tree local.
+/*
+!/.gitignore
+!/README.md
+!/time-tracker/
+[Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]

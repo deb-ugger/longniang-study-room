@@ -1,0 +1,72 @@
+{
+    "zh_CN": {
+        "name": "龙娘自习室",
+        "marketName": "龙娘自习室",
+        "description": "记录 Edge 和 Chrome 的网站用时，配合龙娘自习室使用专注计时、分心提醒和互动桌宠。"
+    },
+    "zh_TW": {
+        "name": "龍娘自習室",
+        "marketName": "龍娘自習室",
+        "description": "記錄 Edge 和 Chrome 的網站使用時間，搭配龍娘自習室使用專注計時、分心提醒和互動桌寵。"
+    },
+    "ja": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "無料のスクリーンタイムトラッカー＆サイトブロッカー、集中タイマー付き——オープンソース、アカウント不要、データは全てローカル保存。"
+    },
+    "en": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Track website time in Edge and Chrome with focus timers, reminders and an interactive dragon companion in Longniang Study Room."
+    },
+    "pt_PT": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Rastreador de tempo de tela e bloqueador de sites grátis com temporizador de foco — código aberto, sem conta, dados locais."
+    },
+    "uk": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Безкоштовний трекер екранного часу та блокувальник сайтів з таймером фокусу — відкритий код, без акаунта, дані локально."
+    },
+    "es": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Rastreador de pantalla y bloqueador de sitios gratis con timer de concentración — código abierto, sin cuenta, datos locales."
+    },
+    "de": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Kostenloser Bildschirmzeit-Tracker & Website-Blocker mit Fokus-Timer — Open Source, kein Konto, alle Daten bleiben lokal."
+    },
+    "fr": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Traqueur de temps d'écran & bloqueur de sites gratuit avec minuteur de concentration — open source, sans compte, données locales."
+    },
+    "ru": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Бесплатный трекер экранного времени и блокировщик сайтов с таймером фокусировки — открытый код, без аккаунта, данные локально."
+    },
+    "ar": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "متتبع وقت الشاشة وحاجب المواقع مجاني مع مؤقّت تركيز — مفتوح المصدر، بدون حساب، البيانات محلية."
+    },
+    "tr": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Ücretsiz ekran süresi takipçisi ve site engelleyici, odak zamanlayıcı ile — açık kaynak, hesap yok, veriler yerel."
+    },
+    "pl": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Darmowy tracker czasu ekranowego i bloker stron z timerem koncentracji — open source, bez konta, dane lokalne."
+    },
+    "it": {
+        "name": "Longniang Study Room",
+        "marketName": "Longniang Study Room",
+        "description": "Tracker del tempo di schermo e blocco siti gratuito con timer di concentrazione — open source, nessun account, dati locali."
+    }
+}

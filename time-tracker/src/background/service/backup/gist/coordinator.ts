@@ -1,0 +1,216 @@
+/**
+ * Copyright (c) 2022 Hengyang Zhang
+ *
+ * This software is released under the MIT License.
+ * https://opensource.org/licenses/MIT
+ */
+
+import {
+    createGist, findTarget, getGist, getJsonFileContent, testToken, updateGist,
+    type FileForm, type Gist, type GistForm
+} from "@api/gist"
+import { SOURCE_CODE_PAGE } from "@util/constant/url"
+import { BIRTHDAY, StatDay, StatRange } from '@util/day'
+import MonthIterator from "@util/month-iterator"
+import type { Auth, Coordinator, CoordinatorContext } from '../types'
+import { divide2Buckets, gistData2Rows, type GistData } from "./compressor"
+
+const TIMER_META_GIST_DESC = "Used for timer to save meta info. Don't change this description :)"
+const TIMER_DATA_GIST_DESC = "Used for timer to save stat data. Don't change this description :)"
+
+const README_FILE_NAME = "README.md"
+const CLIENT_FILE_NAME = "clients.json"
+
+const INIT_README_MD: FileForm = {
+    filename: README_FILE_NAME,
+    content: `Created by [TIMER](${SOURCE_CODE_PAGE}) automatically, please DO NOT edit this gist!`
+}
+
+const INIT_CLIENT_JSON: FileForm = {
+    filename: CLIENT_FILE_NAME,
+    content: "[]"
+}
+
+const newFiles = (...forms: FileForm[]): Record<string, FileForm> => {
+    const result: Record<string, FileForm> = {}
+    forms.forEach(form => result[form.filename] = form)
+    return result
+}
+
+/**
+ * Local cache of gist
+ */
+type Cache = {
+    /**
+     * Gist id with meta info
+     */
+    metaGistId: string
+    /**
+     * Gist id with stat info
+     */
+    statGistId: string
+}
+
+function bucket2filename(bucket: string, cid: string) {
+    return `${bucket}_${cid}.json`
+}
+
+function filterDate(row: tt4b.core.Row, start: string, end: string) {
+    const { date } = row
+    if (!date) return false
+    if (start && date < start) return false
+    if (end && date > end) return false
+    return true
+}
+
+function checkTokenExist(context: CoordinatorContext<Cache>): string {
+    const token = context.auth?.token
+    if (!token) {
+        throw new Error("Token must not be empty. This can't happen, please contact to the developer")
+    }
+    return token
+}
+
+export default class GistCoordinator implements Coordinator<Cache> {
+    async updateClients(
+        context: CoordinatorContext<Cache>,
+        clients: tt4b.backup.Client[],
+    ): Promise<void> {
+        const gist = await this.getMetaGist(context)
+        if (!gist) {
+            return
+        }
+        const clientForm = {
+            filename: CLIENT_FILE_NAME,
+            content: JSON.stringify(clients),
+        }
+        const files = newFiles(INIT_README_MD, clientForm)
+        await updateGist(checkTokenExist(context), gist.id, { description: gist.description, public: false, files })
+    }
+
+    async listAllClients(context: CoordinatorContext<Cache>): Promise<tt4b.backup.Client[]> {
+        const gist = await this.getMetaGist(context)
+        if (!gist) {
+            return []
+        }
+        const file = gist?.files[CLIENT_FILE_NAME]
+        return file ? await getJsonFileContent(file) ?? [] : []
+    }
+
+    async download(context: CoordinatorContext<Cache>, range: StatRange, targetCid?: string): Promise<tt4b.core.Row[]> {
+        const monthIterator = new MonthIterator(range)
+        const [startStr, endStr] = range.toRangeStr()
+        const result: tt4b.core.Row[] = []
+        for (const yearMonth of monthIterator) {
+            const filename = bucket2filename(yearMonth, targetCid || context.cid)
+            const gist = await this.getStatGist(context)
+            const file = gist.files[filename]
+            if (!file) continue
+            const gistData = await getJsonFileContent<GistData>(file)
+            const rows = gistData ? gistData2Rows(yearMonth, gistData) : []
+            result.push(...rows.filter(row => filterDate(row, startStr, endStr)))
+        }
+        return result
+    }
+
+    async upload(context: CoordinatorContext<Cache>, rows: tt4b.core.Row[]): Promise<void> {
+        const cid = context.cid
+        const buckets = divide2Buckets(rows)
+        const gist = await this.getStatGist(context)
+        const files2Update: { [filename: string]: FileForm } = {}
+        for (const [bucket, gistData] of buckets) {
+            const filename = bucket2filename(bucket, cid)
+            let content: string = JSON.stringify(gistData)
+            files2Update[filename] = { content, filename }
+        }
+
+        const gist2update: GistForm = {
+            public: false,
+            files: files2Update,
+            description: TIMER_DATA_GIST_DESC
+        }
+        await updateGist(checkTokenExist(context), gist.id, gist2update)
+    }
+
+    private isTargetMetaGist(gist: Gist): boolean {
+        return gist.description === TIMER_META_GIST_DESC
+    }
+
+    private isTargetStatGist(gist: Gist): boolean {
+        return gist.description === TIMER_DATA_GIST_DESC
+    }
+
+    private async getMetaGist(context: CoordinatorContext<Cache>): Promise<Gist> {
+        const gistId = context.cache.metaGistId
+        const token = checkTokenExist(context)
+        // 1. Find by id
+        if (gistId) {
+            const gist = await getGist(token, gistId)
+            if (gist && this.isTargetMetaGist(gist)) {
+                return gist
+            }
+        }
+        // 2. Find another
+        const anotherGist = await findTarget(token, gist => this.isTargetMetaGist(gist))
+        if (anotherGist) {
+            context.cache.metaGistId = anotherGist.id
+            context.handleCacheChanged()
+            return anotherGist
+        }
+        // 3. Create new one
+        const files = newFiles(INIT_README_MD, INIT_CLIENT_JSON)
+        const gist2Create: GistForm = { description: TIMER_META_GIST_DESC, files, public: false }
+        const created = await createGist(token, gist2Create)
+        const newId = created?.id
+        newId && (context.cache.metaGistId = newId) && context.handleCacheChanged()
+        return created
+    }
+
+    private async getStatGist(context: CoordinatorContext<Cache>): Promise<Gist> {
+        const gistId = context.cache.statGistId
+        const token = checkTokenExist(context)
+        // 1. Find by id
+        if (gistId) {
+            const gist = await getGist(token, gistId)
+            if (gist && this.isTargetStatGist(gist)) {
+                return gist
+            }
+        }
+        // 2. Find another
+        const anotherGist = await findTarget(token, gist => this.isTargetStatGist(gist))
+        if (anotherGist) {
+            context.cache.statGistId = anotherGist.id
+            context.handleCacheChanged()
+            return anotherGist
+        }
+        // 3. Create new one
+        const files = newFiles(INIT_README_MD)
+        const gist2Create: GistForm = { description: TIMER_DATA_GIST_DESC, files, public: false }
+        const created = await createGist(token, gist2Create)
+        const newId = created?.id
+        newId && (context.cache.statGistId = newId) && context.handleCacheChanged()
+        return created
+    }
+
+    async testAuth(auth: Auth): Promise<string | undefined> {
+        const { token } = auth
+        if (!token) return 'Token is empty'
+        return testToken(token)
+    }
+
+    async clear(context: CoordinatorContext<Cache>, client: tt4b.backup.Client): Promise<void> {
+        // 1. Find the names of file to delete
+        const { minDate, maxDate, id: cid } = client || {}
+        const range = StatRange.parse(minDate, maxDate) ?? StatRange.of(BIRTHDAY, StatDay.ofLabel(new Date()))
+        const allFileNames = [...new MonthIterator(range)].map(bucket => bucket2filename(bucket, cid))
+        const gist = await this.getStatGist(context)
+        const toDelete = Object.keys(gist?.files || {}).filter(fileName => allFileNames.includes(fileName))
+        // 2. delete
+        const gist2update: GistForm = {
+            public: false,
+            files: Object.fromEntries(toDelete.map(f => ([f, null]))),
+            description: TIMER_DATA_GIST_DESC
+        }
+        await updateGist(checkTokenExist(context), gist.id, gist2update)
+    }
+}

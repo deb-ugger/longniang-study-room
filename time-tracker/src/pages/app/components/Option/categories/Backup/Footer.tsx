@@ -1,0 +1,71 @@
+/**
+ * Copyright (c) 2023 Hengyang Zhang
+ *
+ * This software is released under the MIT License.
+ * https://opensource.org/licenses/MIT
+ */
+
+import { checkAuth, getLastBackUp, syncData } from "@api/sw/backup"
+import { dateTimeFmt, t } from '@app/locale'
+import { Operation, UploadFilled } from "@element-plus/icons-vue"
+import { css } from '@emotion/css'
+import { useManualRequest, useRequest } from "@hooks"
+import { Flex } from '@pages/components'
+import { ElButton, ElDivider, ElMessage, ElText, useNamespace } from "element-plus"
+import { defineComponent, type StyleValue } from "vue"
+import Clear from "./Clear"
+import Download from "./Download"
+
+const useStyle = () => {
+    const buttonNs = useNamespace('button')
+    return css`
+        .${buttonNs.b()}+.${buttonNs.b()} {
+            margin-inline-start: 0px;
+        }
+    `
+}
+
+const TIME_FMT = dateTimeFmt()
+
+const _default = defineComponent<{ type: tt4b.backup.Type }>(props => {
+
+    const { data: lastTime, refresh: refreshLastTime } = useRequest(() => getLastBackUp(props.type))
+
+    const { refresh: handleBackup } = useManualRequest(syncData, {
+        loadingText: "Doing backup....",
+        onSuccess: errorMsg => {
+            if (errorMsg) return ElMessage.error(errorMsg)
+            ElMessage.success('Successfully!')
+            refreshLastTime()
+        },
+    })
+
+    const { refresh: handleTest } = useManualRequest(checkAuth, {
+        loadingText: "Please wait....",
+        onSuccess: err => err ? ElMessage.error(err) : ElMessage.success("Valid!"),
+    })
+
+    const footerCls = useStyle()
+
+    return () => <>
+        <ElDivider />
+        <Flex gap={12} wrap class={footerCls}>
+            <ElButton type="primary" icon={Operation} onClick={handleTest}>
+                {t(msg => msg.button.test)}
+            </ElButton>
+            <Clear />
+            <Download />
+            <ElButton type="primary" icon={UploadFilled} onClick={handleBackup}>
+                {t(msg => msg.option.backup.operation)}
+            </ElButton>
+            <ElText v-show={!!lastTime.value} style={{ marginInlineStart: "8px" } satisfies StyleValue}>
+                {t(
+                    msg => msg.option.backup.lastTimeTip,
+                    { lastTime: (lastTime.value && TIME_FMT.format(lastTime.value)) ?? '' }
+                )}
+            </ElText>
+        </Flex>
+    </>
+}, { props: ['type'] })
+
+export default _default

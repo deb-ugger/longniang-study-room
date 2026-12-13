@@ -1,0 +1,62 @@
+{
+    "en": {
+        "focus": {
+            "completedTitle": "Focus Completed",
+            "completedMsg": "Your focus session has completed. Great job!",
+            "breakStartMsg": "Take a short break. You earned it!",
+            "focusResumeMsg": "Break is over. Time to focus again!"
+        },
+        "dailySummary": "Focus time: {focus}, Visits: {visit}, Sites: {siteCount}"
+    },
+    "pl": {
+        "focus": {
+            "completedTitle": "Koncentracja zakończona",
+            "completedMsg": "Twoja sesja koncentracji dobiegła końca. Świetna robota!",
+            "breakStartMsg": "Zrób krótką przerwę. Zasługujesz na to!",
+            "focusResumeMsg": "Koniec przerwy. Czas na ponowną koncentrację!"
+        },
+        "dailySummary": "Czas: {focus}, Wizyty: {visit}, Witryny: {siteCount}"
+    },
+    "zh_CN": {
+        "focus": {
+            "completedTitle": "本次专注已完成",
+            "completedMsg": "您的专注时间已结束。做得太棒了！",
+            "breakStartMsg": "先喝杯水休息一下，放松一下双眼吧！",
+            "focusResumeMsg": "休息结束，该重新集中精力了！"
+        },
+        "dailySummary": "浏览了 {siteCount} 个网站 {visit} 次，合计 {focus}"
+    },
+    "fr": {
+        "focus": {
+            "completedTitle": "Focus terminé",
+            "completedMsg": "Votre session de focus est terminée. Bravo !",
+            "breakStartMsg": "Faites une courte pause. Vous l'avez mérité !",
+            "focusResumeMsg": "La pause est terminée. Il est temps de se recentrer !"
+        },
+        "dailySummary": "Temps de focus : {focus}, Visites : {visit}, Sites : {siteCount}"
+    },
+    "pt_PT": {
+        "focus": {
+            "breakStartMsg": "Faça uma pequena pausa. Parabéns!"
+        },
+        "dailySummary": "Tempo de foco: {focus}, Visitas: {visit}, Sites: {siteCount}"
+    },
+    "uk": {
+        "focus": {
+            "completedTitle": "Зосередження завершено",
+            "completedMsg": "Ваш сеанс зосередження завершено. Відмінна робота!",
+            "breakStartMsg": "Зробіть коротку перерву. Ви її заслужили!",
+            "focusResumeMsg": "Перерва закінчилася. Час зосередитися знову!"
+        },
+        "dailySummary": "Час зосередження: {focus}. Відвідування: {visit}. Сайти: {siteCount}"
+    },
+    "de": {
+        "focus": {
+            "completedTitle": "Fokus abgeschlossen",
+            "completedMsg": "Ihre Fokussitzung ist abgeschlossen. Gute Arbeit!",
+            "breakStartMsg": "Machen Sie eine kurze Pause. Sie haben es verdient!",
+            "focusResumeMsg": "Die Pause ist vorbei. Es ist Zeit, sich erneut zu konzentrieren!"
+        },
+        "dailySummary": "Fokuszeit: {focus}, Besuche: {visit}, Websites: {siteCount}"
+    }
+}
