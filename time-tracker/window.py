@@ -14,7 +14,7 @@ import threading
 from concurrent.futures import ThreadPoolExecutor
 from local_icons import IconCache
 from focus_session import Session, integer
-from fullscreen import fullscreen_areas
+from fullscreen import fullscreen_areas, restore_pet_layer
 from control import COMMANDS, REACTIONS
 from longniang import SIZES
 import time
@@ -236,6 +236,11 @@ class Studio:
             self.refresh()
             return
         command, value = json.loads(event)
+        if command == "petLayer":
+            if (self.running and conn is self.channel and not self.server.web
+                    and value["fullscreen"] == [list(rect) for rect in self.fullscreen]):
+                restore_pet_layer(value["hwnd"], self.process.pid, self.fullscreen)
+            return
         if command == "layoutInfo":
             self.displays = value["screens"]
             self.server.displays = [dict(title=f"屏幕 {index+1}", area=area) for index,area in enumerate(self.displays)]

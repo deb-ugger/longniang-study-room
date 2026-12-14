@@ -24,6 +24,17 @@ let ready = false
 let visible = false
 let fullscreen = []
 let clipped = false
+let layerTimer
+let suppressed = true
+
+// The native TOPMOST bit can disappear without a visibility change. Only
+// request a check after applying the current monitor mask to the pet.
+function checkPetLayer() {
+    if (process.platform !== "win32" || !ready || !visible || suppressed ||
+        win.isDestroyed() || !win.isVisible() || win.isMinimized()) return
+    const hwnd = win.getNativeWindowHandle().readUInt32LE(0)
+    report(JSON.stringify(["petLayer", { hwnd, fullscreen }]))
+}
 
 function syncVisibility() {
     const box = win.getBounds()
@@ -40,7 +51,8 @@ function syncVisibility() {
             if (width>0 && height>0) regions.push({x:x-box.x,y:y-box.y,width,height})
         }
     }
-    if (!visible || (intersects && !regions.length)) {
+    suppressed = !visible || (intersects && !regions.length)
+    if (suppressed) {
         if (win.isVisible()) win.hide()
         studio.menu(null)
         return
@@ -53,6 +65,7 @@ function syncVisibility() {
     if (ready && !win.isVisible()) {
         win.showInactive()
         win.webContents.invalidate()
+        checkPetLayer()
     }
 }
 let mood = "rest"
@@ -175,7 +188,19 @@ app.whenReady().then(() => {
         }
     })
     input.on("close", () => app.quit())
+    if (process.platform === "win32") {
+        layerTimer = setInterval(() => {
+            if (!ready || !visible || suppressed || win.isDestroyed() || win.isMinimized()) return
+            if (win.isVisible()) checkPetLayer()
+            else syncVisibility()
+        }, 1000)
+    }
     win.loadFile(path.join(__dirname, "pet.html")).catch(fail)
 })
-app.on("before-quit", () => { studio?.shutdown(); clearTimeout(saveTimer); if (ready) save() })
+app.on("before-quit", () => {
+    clearInterval(layerTimer)
+    studio?.shutdown()
+    clearTimeout(saveTimer)
+    if (ready) save()
+})
 app.on("window-all-closed", () => app.quit())

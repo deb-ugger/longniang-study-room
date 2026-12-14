@@ -18,6 +18,31 @@ PER_MONITOR_AWARE_V2 = -4
 SHELL = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"}
 
 
+def restore_pet_layer(hwnd, pid, applied_screens):
+    """Repair only the authenticated Electron child's visible pet, never activate it."""
+    if not isinstance(hwnd, int) or not 0 < hwnd <= 0xffffffff:
+        return
+    try:
+        if win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
+            return
+        style = win32gui.GetWindowLong(hwnd, win32con.GWL_EXSTYLE)
+        if style & win32con.WS_EX_TOPMOST:
+            return
+        if (not win32gui.IsWindowVisible(hwnd) or win32gui.IsIconic(hwnd)
+                or win32gui.GetClassName(hwnd) != "Chrome_WidgetWin_1"
+                or win32gui.GetWindowText(hwnd) != "龙娘自习室 · 桌宠"):
+            return
+        # Do not raise a stale, still-unclipped window during a fullscreen transition.
+        if fullscreen_areas(pid) != applied_screens:
+            return
+        flags = (win32con.SWP_ASYNCWINDOWPOS | win32con.SWP_NOMOVE | win32con.SWP_NOSIZE
+                 | win32con.SWP_NOACTIVATE | win32con.SWP_NOOWNERZORDER)
+        win32gui.SetWindowPos(hwnd, win32con.HWND_TOPMOST, 0, 0, 0, 0, flags)
+    except pywintypes.error:
+        # Window destruction can race the check during shutdown or restart.
+        return
+
+
 def fullscreen_areas(exclude_pid):
     # DWM and the Electron pet use physical pixels. Query monitor and
     # client bounds in the same coordinate space, even on mixed-DPI screens.
