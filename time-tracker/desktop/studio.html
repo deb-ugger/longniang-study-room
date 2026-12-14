@@ -10,7 +10,7 @@
   <div class="window-buttons">
     <button aria-label="最小化" data-send="minimize">―</button>
     <button aria-label="最大化或还原" data-send="maximize">□</button>
-    <button aria-label="关闭到任务栏" title="最小化到任务栏" data-send="minimize">×</button>
+    <button aria-label="隐藏到系统托盘" title="隐藏到系统托盘，继续计时" data-send="hide">×</button>
   </div>
 </header>
 <main>
@@ -89,7 +89,7 @@
 <div class="actions" id="categories"></div><button class="link" data-close>取消</button></dialog>
 <dialog id="confirmExit" aria-labelledby="exitTitle">
   <h2 id="exitTitle">要退出龙娘自习室吗？</h2>
-  <p id="exitNote">退出后，监督计时会停止，龙娘也会离开。想继续计时，可以点右上角的 × 最小化。</p>
+  <p id="exitNote">退出后，监督计时会停止，龙娘也会离开。想继续计时，可以点右上角的 × 收到系统托盘。</p>
   <div class="actions">
     <button class="primary" id="cancelExit" autofocus data-close>取消</button>
     <button id="leaveStudio">确认退出</button>

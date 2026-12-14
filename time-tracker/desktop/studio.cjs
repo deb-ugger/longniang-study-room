@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ipcMain, screen, shell } = require("electron")
+const { app, BrowserWindow, clipboard, ipcMain, Menu, screen, shell, Tray } = require("electron")
 const path = require("node:path")
 const {spawn} = require("node:child_process")
 const fs = require("node:fs")
@@ -59,7 +59,23 @@ function createStudio({report, send, getSize, fail}) {
         return w
     }
 
+    // A hidden window may still report isMinimized() on Windows.
+    let hidden = false
+    function hidePanel() {
+        hidden = true
+        panel.flashFrame(false)
+        panel.hide()
+        panel.setSkipTaskbar(true)
+    }
+
+    function restoreTaskbar() {
+        if (!hidden) return
+        hidden = false
+        panel.setSkipTaskbar(false)
+    }
+
     function open() {
+        restoreTaskbar()
         if (panel.isMinimized()) panel.restore()
         panel.show()
         panel.focus()
@@ -137,7 +153,14 @@ function createStudio({report, send, getSize, fail}) {
 
     function handle(command,value) {
         if (command==="window") {
-            if (value==="minimize") return panel.minimize()
+            if (value==="hide") return hidePanel()
+            if (value==="minimize") {
+                if (hidden) {
+                    restoreTaskbar()
+                    panel.showInactive()
+                }
+                return panel.minimize()
+            }
             open()
             if (value==="maximize") return panel.maximize()
             if (value==="restore") return panel.unmaximize()
@@ -149,8 +172,10 @@ function createStudio({report, send, getSize, fail}) {
         if (command==="browser") return launchBrowser(value)
         if (command==="chime") {
             shell.beep()
-            panel.flashFrame(true)
-            panel.once("focus",()=>panel.flashFrame(false))
+            if (!hidden) {
+                panel.flashFrame(true)
+                panel.once("focus",()=>panel.flashFrame(false))
+            }
         }
         if (["search","filter","expand","chime","error"].includes(command)) {
             panel.webContents.send("studio",command,value)
@@ -163,7 +188,7 @@ function createStudio({report, send, getSize, fail}) {
         } else if (command==="remind") {
             if (reminder && !reminder.isDestroyed()) reminder.close()
             const w = reminder = make("reminder",{width:376,height:195,
-                parent:panel.isMinimized()?undefined:panel,
+                parent:panel.isVisible() && !panel.isMinimized() ? panel : undefined,
                 alwaysOnTop:true,skipTaskbar:true,resizable:false,transparent:true})
             w.once("ready-to-show",()=>{
                 if (w.isDestroyed()) return
@@ -205,7 +230,7 @@ function createStudio({report, send, getSize, fail}) {
         }
         if (command==="confirmedExit" && origin===panel) return report("exit")
         if (origin===panel) {
-            if (command==="minimize") panel.minimize()
+            if (command==="hide" || command==="minimize") return handle("window", command)
             if (command==="maximize") panel.isMaximized()?panel.unmaximize():panel.maximize()
             if (command==="folder") void shell.openPath(extensions)
             if (command==="copy") clipboard.writeText(extensions)
@@ -222,10 +247,22 @@ function createStudio({report, send, getSize, fail}) {
         width:Math.min(area.width,Math.round(1060*scale)),height:Math.min(area.height,Math.round(790*scale)),
         minWidth:820,minHeight:610,backgroundColor:"#faf7ff",title:"龙娘自习室",
     })
+    const tray = new Tray(path.join(__dirname, "longniang.ico"))
+    tray.setToolTip("龙娘自习室")
+    tray.on("click", open)
+    tray.setContextMenu(Menu.buildFromTemplate([
+        { label: "打开自习室", click: open },
+        { type: "separator" },
+        { label: "退出自习室", click: () => handle("window", "confirmExit") },
+    ]))
     panel.webContents.setZoomFactor(scale)
     centerReminder()
     for(const event of ["move","resize","restore"]) panel.on(event,centerReminder)
-    panel.on("close", e=>{ if (!exiting) { e.preventDefault();panel.minimize() } })
+    panel.on("close", event => {
+        if (exiting) return
+        event.preventDefault()
+        hidePanel()
+    })
     panel.on("resize",()=>panel.webContents.setZoomFactor(Math.min(scale,panel.getContentSize()[0]/820,panel.getContentSize()[1]/610)))
     panel.webContents.on("did-finish-load",()=>{
         if(latest) handle("stats",latest)
@@ -236,6 +273,11 @@ function createStudio({report, send, getSize, fail}) {
         else open()
     })
     prepareMenu()
-    return {menu,handle,shutdown(){exiting=true;clearInterval(poll)}}
+    function shutdown() {
+        exiting = true
+        clearInterval(poll)
+        if (!tray.isDestroyed()) tray.destroy()
+    }
+    return {menu, handle, shutdown}
 }
 module.exports = createStudio

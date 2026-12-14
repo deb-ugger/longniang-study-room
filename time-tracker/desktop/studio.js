@@ -352,8 +352,8 @@ function viewCommand(event,value){
             const dialog=$("confirmExit")
             const timing=data?.focus && data.focus.phase!=="idle"
             $("exitNote").textContent=timing
-                ? "退出会结束本轮计时，并停止监督。想保留进度，可以取消后点右上角的 × 最小化。"
-                : "退出后，监督计时会停止，龙娘也会离开。想继续计时，可以点右上角的 × 最小化。"
+                ? "退出会结束本轮计时，并停止监督。想保留进度，可以取消后点右上角的 × 收到系统托盘。"
+                : "退出后，监督计时会停止，龙娘也会离开。想继续计时，可以点右上角的 × 收到系统托盘。"
             if(!dialog.open)dialog.showModal()
             $("cancelExit").focus()
         }

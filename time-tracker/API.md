@@ -41,7 +41,7 @@ HTTP 仅监听本机。发送 `POST http://127.0.0.1:17849/api/<命令>`，使�
 | classify | {"host":"example.org","kind":"学习"}，分类可用学习、娱乐、其他、自动 |
 | filter、search | 全部、网站或应用，以及搜索文字 |
 | expand | {"key":"Edge","expanded":true}，站点明细用 Edge/bilibili.com 这样的键 |
-| window | open、minimize、maximize、restore、guide、closeDialog、focus、menu |
+| window | open、hide（隐藏到系统托盘）、minimize（最小化到任务栏）、maximize、restore、guide、closeDialog、focus、menu |
 | browser、copy、folder | 用 Edge 或 Chrome 打开扩展管理页、复制扩展目录、打开目录 |
 | studying、dismiss | 将当前提醒对应的页面标为学习、关闭提醒 |
 | quit | 默认弹出确认框。仅在明确要退出时传 true 直接退出。网页菜单始终要求确认。launch 是本地启动器命令 |

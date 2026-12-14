@@ -22,7 +22,7 @@ COMMANDS = {
     "days":"1 | 7", "classify":{"host":"example.org","kind":"学习 | 娱乐 | 其他 | 自动"},
     "filter":"全部 | 网站 | 应用", "search":"关键词",
     "expand":{"key":"Edge","expanded":True},
-    "window":"open | minimize | maximize | restore | guide | closeDialog | focus | menu",
+    "window":"open | hide | minimize | maximize | restore | guide | closeDialog | focus | menu",
     "browser":"Edge | Chrome", "copy":None, "folder":None,
     "studying": None, "dismiss": None, "quit": "null 弹窗确认，true 明确退出",
 }

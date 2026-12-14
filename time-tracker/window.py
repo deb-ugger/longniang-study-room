@@ -139,7 +139,7 @@ class Studio:
             self.notice=None
             self.server.remind_until=0
             self.send("dismiss")
-        elif command=="window" and value in ("open","minimize","maximize","restore","guide","closeDialog","focus","menu"):
+        elif command=="window" and value in ("open","hide","minimize","maximize","restore","guide","closeDialog","focus","menu"):
             self.send("window",value)
         elif command=="filter" and value in ("全部","网站","应用") or command=="search" and isinstance(value,str):
             self.view[command]=value
