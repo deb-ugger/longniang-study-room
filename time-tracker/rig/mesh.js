@@ -1,3 +1,59 @@
+// The lids sit behind three locks of hair. Trace each eye separately in
+// local face coordinates (2x atlas texels) so no rectangle crosses the bangs.
+function lidLayer(gl, program) {
+    const layer=document.createElement("canvas")
+    layer.width=700
+    layer.height=380
+    const ctx=layer.getContext("2d")
+    function fill(path,paint) {
+        ctx.fillStyle=paint
+        ctx.fill(new Path2D(path))
+    }
+    const skin=ctx.createLinearGradient(0,104,0,277)
+    skin.addColorStop(0,"#fbe1d4")
+    skin.addColorStop(.45,"#fbe5d9")
+    skin.addColorStop(.8,"#fce7dd")
+    skin.addColorStop(1,"#fbe2d9")
+    const eyes=[
+        "M76 158 Q109 101 154 100 Q203 100 222 113 Q238 142 270 163 Q294 178 300 217 Q306 264 270 273 Q194 297 130 268 Q89 242 76 158Z",
+        "M404 144 Q430 99 465 98 Q518 97 556 105 L609 151 Q602 226 546 267 Q503 288 435 269 Q410 251 414 192 L429 174Z"
+    ]
+    // Blend into the adjacent cheek and retain the original eyelid crease.
+    for(const path of eyes) {
+        ctx.filter="blur(10px)"
+        fill(path,skin)
+        ctx.filter="blur(4px)"
+        fill(path,skin)
+        ctx.filter="none"
+    }
+    ctx.strokeStyle="rgba(146,74,87,.36)"
+    ctx.lineWidth=3
+    ctx.lineCap="round"
+    ctx.filter="blur(1.4px)"
+    ctx.stroke(new Path2D("M136 138 Q188 113 229 134 M447 134 Q488 111 539 132"))
+    ctx.filter="none"
+    for(const [path,outline] of [
+        ["M38 172 L77 137 Q78 191 130 256 L91 239Z","M81 137 Q77 191 128 255"],
+        ["M652 163 L599 127 Q601 189 556 251 L619 222Z","M598 133 Q599 194 558 249"]
+    ]) {
+        ctx.filter="blur(3px)"
+        fill(path,"#e5dff4")
+        ctx.filter="none"
+        ctx.lineWidth=4
+        ctx.strokeStyle="#8b7799"
+        ctx.stroke(new Path2D(outline))
+    }
+    const texture=gl.createTexture()
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D,texture)
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,layer)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
+    gl.generateMipmap(gl.TEXTURE_2D)
+    gl.uniform1i(gl.getUniformLocation(program,"lids"),1)
+    gl.activeTexture(gl.TEXTURE0)
+}
+
 // Coordinates in model space, atlas texels and fixed-size indexed triangles.
 export async function createMesh(canvas) {
     const gl = canvas.getContext("webgl2", { alpha:true, premultipliedAlpha:true, antialias:true })
@@ -20,6 +76,7 @@ export async function createMesh(canvas) {
     shader(gl.FRAGMENT_SHADER,`
         precision highp float;
         uniform sampler2D atlas;
+        uniform sampler2D lids;
         uniform vec3 face;
         in vec2 uv;
         out vec4 color;
@@ -40,25 +97,25 @@ export async function createMesh(canvas) {
                 c=texture(atlas,uv-vec2(8.,4.)*face.z*iris/1254.);
                 float blink=face.x;
                 float blush=face.y;
-                float crease=455.-.0062*x*x;
+                // Close from both rims. Composite premultiplied colour only
+                // where the eye is occluded, then draw a continuous lash.
+                vec4 layer=texture(lids,(p-vec2(160.,340.))/vec2(350.,190.));
+                float crease=452.-.006*x*x;
                 float lash=mix(roof+7.,crease,blink);
-                float mask=smoothstep(-41.,-31.,x)*(1.-smoothstep(49.,57.,x));
-                mask*=smoothstep(roof-9.,roof+1.,y)*(1.-smoothstep(edge-1.,edge+4.,y));
-                // Outer lashes cross the hair. Reveal the lavender lock behind them.
-                float corner=smoothstep(44.,56.,x)*(1.-smoothstep(73.,79.,x));
-                corner*=smoothstep(410.,428.,y)*(1.-smoothstep(431.,445.,y));
-                c.rgb=mix(c.rgb,vec3(.87,.837,.939)*c.a,corner*smoothstep(0.,.4,blink));
-                float cover=1.-smoothstep(lash-2.,lash+2.,y);
-                float bottom=mix(edge+4.,crease,blink);
-                float lower=smoothstep(bottom-2.,bottom+2.,y);
-                vec3 skin=mix(vec3(.963,.834,.796),vec3(.993,.902,.865),smoothstep(398.,474.,y));
-                float transition=smoothstep(.0,.24,blink);
-                c.rgb=mix(c.rgb,skin*c.a,mask*transition*max(cover,lower));
-                float taper=smoothstep(-35.,-7.,x)*(1.-smoothstep(31.,62.,x));
-                float width=mix(6.,3.4,blink)*taper;
-                float ink=(1.-smoothstep(width-.85,width+1.,abs(y-lash)))*taper;
-                float flick=abs(y-lash+(x-34.)*.42);
-                ink=max(ink,(1.-smoothstep(1.,3.,flick))*smoothstep(31.,37.,x)*(1.-smoothstep(39.,50.,x)));
+                float lower=mix(edge+5.,crease,blink);
+                // Tuck the outer corners in as the eyelids meet.
+                float corner=pow(abs((x-4.)/46.),3.)*sin(blink*3.141593);
+                lower-=corner*18.;
+                float opening=smoothstep(lash-1.,lash+2.,y)*(1.-smoothstep(lower-2.,lower+1.,y))
+                    *smoothstep(-35.,-19.,x)*(1.-smoothstep(28.,51.,x));
+                float transition=smoothstep(.0,.18,blink);
+                float cover=transition*(1.-opening*(1.-smoothstep(.86,1.,blink)));
+                c.rgb=c.rgb*(1.-cover*layer.a)+layer.rgb*cover*c.a;
+                float taper=smoothstep(-36.,-8.,x)*(1.-smoothstep(31.,61.,x));
+                float width=mix(6.5,4.1,blink)*taper;
+                float ink=(1.-smoothstep(width-1.,width+1.,abs(y-lash)))*taper;
+                float flick=abs(y-lash+(x-32.)*.45);
+                ink=max(ink,(1.-smoothstep(.7,2.4,flick))*smoothstep(29.,36.,x)*(1.-smoothstep(37.,50.,x)));
                 c.rgb=mix(c.rgb,vec3(.26,.165,.33)*c.a,ink*transition);
                 vec2 cheek=vec2(x-16.,y-486.);
                 vec2 local=cheek/vec2(33.,14.);
@@ -80,6 +137,7 @@ export async function createMesh(canvas) {
     gl.enable(gl.BLEND)
     gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA)
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
+    lidLayer(gl,program)
     const face=gl.getUniformLocation(program,"face")
     const textures=await Promise.all(["atlas.png","hair.png"].map(async file=>{
         const im=new Image()
