@@ -1,0 +1,18 @@
+// Produce an offline preview without requiring a local server or extension.
+const fs = require("node:fs")
+const path = require("node:path")
+const {createHash} = require("node:crypto")
+const read = name => fs.readFileSync(path.join(__dirname, name), "utf8")
+const images = Object.fromEntries(["atlas.png","hair.png"].map(file =>
+    [file, "data:image/png;base64," + fs.readFileSync(path.join(__dirname,file)).toString("base64")]))
+const source = ["mesh.js","motion.js","rig.js"].map(read).join("\n")
+    .replace(/^import .*$/gm, "").replace(/^export /gm, "")
+    .replace("new URL(file,import.meta.url)", () => JSON.stringify(images)+"[file]")
+    .replaceAll("\r\n","\n")
+const digest = createHash("sha256").update(source).digest("base64")
+const html = read("index.html")
+    .replace("default-src 'self';", "default-src 'none'; img-src data:; script-src 'sha256-"+digest+"';")
+    .replace('<script type="module" src="rig.js"></script>', () => '<script type="module">'+source+'</script>')
+const out = path.join(__dirname, "../dist_study_data/dragon-preview.html")
+fs.mkdirSync(path.dirname(out), {recursive:true})
+fs.writeFileSync(out, html)
