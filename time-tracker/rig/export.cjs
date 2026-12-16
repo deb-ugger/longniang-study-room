@@ -3,9 +3,9 @@ const fs = require("node:fs")
 const path = require("node:path")
 const {createHash} = require("node:crypto")
 const read = name => fs.readFileSync(path.join(__dirname, name), "utf8")
-const images = Object.fromEntries(["atlas.png","hair.png"].map(file =>
+const images = Object.fromEntries(["atlas.png","hair.png","arms.png"].map(file =>
     [file, "data:image/png;base64," + fs.readFileSync(path.join(__dirname,file)).toString("base64")]))
-const source = ["mesh.js","motion.js","rig.js"].map(read).join("\n")
+const source = ["hit.js","mesh.js","motion.js","reactions.js","rig.js"].map(read).join("\n")
     .replace(/^import .*$/gm, "").replace(/^export /gm, "")
     .replace("new URL(file,import.meta.url)", () => JSON.stringify(images)+"[file]")
     .replaceAll("\r\n","\n")

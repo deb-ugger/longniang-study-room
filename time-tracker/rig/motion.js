@@ -1,5 +1,5 @@
 // Pointer coordinates and velocities are CSS pixels, independent of the canvas backing store.
-export function setupMotion(canvas, pose) {
+export function setupMotion(canvas, pose, hit) {
     const controller = new AbortController()
     const options = { signal: controller.signal }
     const oldTouchAction = canvas.style.touchAction
@@ -8,6 +8,14 @@ export function setupMotion(canvas, pose) {
     let left, right, top, floor
     let pointer = null, flight = null, frame = 0, placed = false
     const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+
+    function contact(e, kind, target) {
+        const rect = canvas.getBoundingClientRect()
+        const x = (e.clientX - rect.left) * 500 / rect.width
+        const y = (e.clientY - rect.top) * 410 / rect.height
+        const { part = null, side = null } = target ?? hit(x, y) ?? {}
+        return { kind, x, y, part, side }
+    }
 
     function measure() {
         const rect = canvas.getBoundingClientRect()
@@ -64,11 +72,19 @@ export function setupMotion(canvas, pose) {
 
     function down(e) {
         if (pointer || !e.isPrimary || e.button !== 0) return
+        const target = contact(e, 'down')
+        if (!target.part) return
+        if(flight){
+            cancelAnimationFrame(frame)
+            flight=null
+            pose({drag:false,fly:false,vx:0,vy:0})
+        }
         canvas.setPointerCapture(e.pointerId)
         measure()
-        pointer = { id: e.pointerId, startX: e.clientX, startY: e.clientY,
+        pointer = { target, id: e.pointerId, startX: e.clientX, startY: e.clientY,
             dx: x - e.clientX, dy: y - e.clientY, dragging: false, trail: [] }
         sample(pointer, e)
+        pose(target)
     }
 
     function sample(p, e) {
@@ -82,11 +98,13 @@ export function setupMotion(canvas, pose) {
 
     function drag(e) {
         const p = pointer
+        if (!p && !e.buttons) return pose(contact(e, 'hover'))
         if (!p || e.pointerId !== p.id) return
         const speed = sample(p, e)
         if (!p.dragging) {
             if (Math.hypot(e.clientX - p.startX, e.clientY - p.startY) < 5) return
             p.dragging = true
+            pose(contact(e, 'cancel', p.target))
             cancelAnimationFrame(frame)
             flight = null
         }
@@ -99,13 +117,13 @@ export function setupMotion(canvas, pose) {
         if (!p || e.pointerId !== p.id) return
         pointer = null
         if (!p.dragging) {
-            if (e.type === 'pointerup') pose({ click: true })
+            pose(contact(e, e.type === 'pointerup' ? 'tap' : 'cancel', p.target))
             return
         }
         if (e.type === 'pointerup') {
             move(e.clientX + p.dx, e.clientY + p.dy)
             const { vx, vy } = sample(p, e)
-            if (Math.hypot(vx, vy) >= 350) return launch(vx, vy)
+            if (Math.hypot(vx, vy) >= 450) return launch(vx, vy)
         }
         pose({ drag: false, fly: false, vx: 0, vy: 0, land: false })
     }
@@ -122,6 +140,9 @@ export function setupMotion(canvas, pose) {
 
     canvas.addEventListener('pointerdown', down, options)
     canvas.addEventListener('pointermove', drag, options)
+    canvas.addEventListener('pointerleave', e => {
+        if (!pointer) pose(contact(e, 'leave', {}))
+    }, options)
     for (const event of ['pointerup', 'pointercancel', 'lostpointercapture']) {
         canvas.addEventListener(event, release, options)
     }

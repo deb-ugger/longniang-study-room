@@ -1,3 +1,5 @@
+import {rigPickMask,rigPicker} from "./hit.js"
+
 // The lids sit behind three locks of hair. Trace each eye separately in
 // local face coordinates (2x atlas texels) so no rectangle crosses the bangs.
 function lidLayer(gl, program) {
@@ -78,6 +80,7 @@ export async function createMesh(canvas) {
         uniform sampler2D atlas;
         uniform sampler2D lids;
         uniform vec3 face;
+        uniform vec3 expression;
         in vec2 uv;
         out vec4 color;
         void main(){
@@ -94,8 +97,14 @@ export async function createMesh(canvas) {
                 float iris=(1.-smoothstep(27.,41.,abs(x)))*
                     smoothstep(roof+6.,roof+18.,y)*(1.-smoothstep(edge-9.,edge+1.,y));
                 // Move the painted catchlight with the pupil, leaving the lashes fixed.
-                c=texture(atlas,uv-vec2(8.,4.)*face.z*iris/1254.);
-                float blink=face.x;
+                float pout=clamp(expression.y,0.,1.);
+                vec2 gaze=clamp(vec2(face.z,expression.x),-1.,1.)*vec2(8.,6.)*iris;
+                // Shift each painted brow towards the bridge, preserving the fringe.
+                float brow=(1.-smoothstep(24.,45.,abs(x-11.)))*
+                    (1.-smoothstep(12.,27.,abs(y-356.)));
+                gaze.y+=brow*pout*clamp(5.-.32*x,-6.,12.);
+                c=texture(atlas,uv-gaze/1254.);
+                float blink=1.-(1.-face.x)*(1.-max(0.,side*expression.z));
                 float blush=face.y;
                 // Close from both rims. Composite premultiplied colour only
                 // where the eye is occluded, then draw a continuous lash.
@@ -124,10 +133,11 @@ export async function createMesh(canvas) {
                 marks*=(1.-smoothstep(11.,16.,abs(cheek.x)))*(1.-smoothstep(3.,6.,abs(cheek.y)));
                 c.rgb=mix(c.rgb,vec3(.978,.398,.472)*c.a,blush*(.36*tint+.23*marks));
                 vec2 m=p-vec2(333.,489.);
-                float mouth=1.-smoothstep(1.6,3.,abs(m.y-1.5+.039*m.x*m.x));
+                float smile=mix(1.5-.039*m.x*m.x,-1.6+.045*m.x*m.x,pout);
+                float mouth=1.-smoothstep(1.6,3.,abs(m.y-smile));
                 mouth*=1.-smoothstep(6.,10.,abs(m.x));
-                c.rgb=mix(c.rgb,vec3(.992,.91,.874)*c.a,blush*(1.-smoothstep(6.,11.,length(m))));
-                c.rgb=mix(c.rgb,vec3(.405,.215,.33)*c.a,mouth*blush);
+                c.rgb=mix(c.rgb,vec3(.992,.91,.874)*c.a,max(blush,pout)*(1.-smoothstep(6.,11.,length(m))));
+                c.rgb=mix(c.rgb,vec3(.405,.215,.33)*c.a,mouth*max(blush,pout));
             }
             color=c*smoothstep(.025,.16,c.a);
         }`)
@@ -139,7 +149,8 @@ export async function createMesh(canvas) {
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
     lidLayer(gl,program)
     const face=gl.getUniformLocation(program,"face")
-    const textures=await Promise.all(["atlas.png","hair.png"].map(async file=>{
+    const expression=gl.getUniformLocation(program,"expression")
+    const textures=await Promise.all(["atlas.png","hair.png","arms.png"].map(async file=>{
         const im=new Image()
         im.src=new URL(file,import.meta.url)
         await im.decode()
@@ -149,37 +160,47 @@ export async function createMesh(canvas) {
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE)
         gl.generateMipmap(gl.TEXTURE_2D)
-        return texture
+        return {texture,mask:rigPickMask(im)}
     }))
-    const N=32, stride=N+1, vertices=new Float32Array(stride*stride*4)
+    const N=32, stride=N+1, length=stride*stride*4
     const indices=[]
     for(let y=0;y<N;y++)for(let x=0;x<N;x++){
         const i=y*stride+x
         indices.push(i,i+1,i+stride, i+1,i+stride+1,i+stride)
     }
+    const picker=rigPicker(indices,length)
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,gl.createBuffer())
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint16Array(indices),gl.STATIC_DRAW)
     gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer())
-    gl.bufferData(gl.ARRAY_BUFFER,vertices.byteLength,gl.DYNAMIC_DRAW)
+    gl.bufferData(gl.ARRAY_BUFFER,length*Float32Array.BYTES_PER_ELEMENT,gl.DYNAMIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0)
-    function draw(rect,transform,blink=-1,blush=0,look=0) {
-        gl.bindTexture(gl.TEXTURE_2D,textures[rect?0:1])
+    function draw(rect,transform,blink=-1,blush=0,look=0,lookY=0,mood=0,part="",side=0,textureIndex=rect?0:1,wink=0) {
+        const {texture,mask}=textures[textureIndex]
+        const layer=picker.next(mask,part,side)
+        const vertices=layer.points
+        let left=Infinity, top=Infinity, right=-Infinity, bottom=-Infinity
+        gl.bindTexture(gl.TEXTURE_2D,texture)
         gl.uniform3f(face,blink,blush,look)
-        const [x,y,w,h]=rect||[0,0,1254,1254]
+        gl.uniform3f(expression,lookY,mood,wink)
+        const [x,y,w,h]=rect||[0,0,mask.width,mask.height]
         let i=0
         for(let row=0;row<=N;row++) for(let col=0;col<=N;col++){
             const u=col/N,v=row/N
             const [a,b]=transform(u,v)
+            left=Math.min(left,a); right=Math.max(right,a)
+            top=Math.min(top,b); bottom=Math.max(bottom,b)
             vertices[i++]=a
             vertices[i++]=b
-            vertices[i++]=(x+w*u)/1254
-            vertices[i++]=(y+h*v)/1254
+            vertices[i++]=(x+w*u)/mask.width
+            vertices[i++]=(y+h*v)/mask.height
         }
+        Object.assign(layer,{left,top,right,bottom})
         gl.bufferSubData(gl.ARRAY_BUFFER,0,vertices)
         gl.drawElements(gl.TRIANGLES,indices.length,gl.UNSIGNED_SHORT,0)
     }
     function clear(){
+        picker.reset()
         const scale=Math.min(2,devicePixelRatio)
         if(canvas.width!==Math.round(500*scale)){
             canvas.width=Math.round(500*scale)
@@ -188,5 +209,5 @@ export async function createMesh(canvas) {
         gl.viewport(0,0,canvas.width,canvas.height)
         gl.clear(gl.COLOR_BUFFER_BIT)
     }
-    return {clear,draw}
+    return {clear,draw,hit:picker.hit}
 }

@@ -10,6 +10,10 @@ const footPad = 37
 let win, drag, flight, lastPoint
 const pose = (fields = {}) => win.webContents.send("rig:pose",
     { drag:false, fly:false, vx:0, vy:0, land:false, ...fields })
+function contact(kind, point = drag.target) {
+    const { part, side } = drag.target
+    win.webContents.send("rig:pose", { kind, x:point.x, y:point.y, part, side })
+}
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v))
 function move(x, y) {
     x = Math.round(x)
@@ -61,6 +65,10 @@ function sample() {
     trail.push({ ...point, time:now })
     while (trail.length > 2 && trail[1].time < now - 85) trail.shift()
     if (!drag.active && Math.hypot(dx, dy) < 5) return
+    if (!drag.active) contact("cancel", {
+        x:drag.target.x + dx * 500 / drag.box.width,
+        y:drag.target.y + dy * 410 / drag.box.height,
+    })
     drag.active = true
     move(drag.box.x + dx, drag.box.y + dy)
     const dt = Math.max(16, now - trail[0].time) / 1000
@@ -82,7 +90,7 @@ app.whenReady().then(() => {
     win.webContents.on("will-navigate", e => e.preventDefault())
     win.once("ready-to-show", () => win.showInactive())
     win.on("closed", stop)
-    ipcMain.on("rig:input", (event, op) => {
+    ipcMain.on("rig:input", (event, op, point) => {
         if (win.isDestroyed() || event.sender !== win.webContents) return
         if (op === "exit") return app.quit()
         if (op === "pass" || op === "catch") {
@@ -93,21 +101,23 @@ app.whenReady().then(() => {
             stop()
             return glide(0, -1200)
         }
-        if (op === "down") {
+        if (op === "down" && point?.part && !drag) {
             stop()
             const origin = screen.getCursorScreenPoint()
-            drag = { origin, box:win.getBounds(), trail:[{ ...origin, time:performance.now() }] }
+            drag = { target:point, origin, box:win.getBounds(), trail:[{ ...origin, time:performance.now() }] }
             lastPoint = undefined
             pose()
+            contact("down")
         } else if (drag && op === "move") {
             sample()
         } else if (drag && (op === "up" || op === "cancel")) {
             const stationary = performance.now() - drag.trail.at(-1).time > 90
             sample()
             const { active, vx, vy } = drag
+            if (!active) contact(op === "up" ? "tap" : "cancel", point)
             drag = undefined
+            if (!active) return
             if (op === "cancel") return pose()
-            if (!active) return pose({ click:true })
             if (stationary || Math.hypot(vx, vy) < 450) return pose()
             glide(vx, vy)
         }

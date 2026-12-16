@@ -1,5 +1,6 @@
 import { createPlayer } from "./player.js"
 import { daypart } from "./daypart.js"
+import { createTouch, type TouchScene } from "./touch.js"
 
 export interface Area { x: number; y: number; width: number; height: number }
 export interface Surface {
@@ -20,7 +21,7 @@ export function createDragon(surface: Surface) {
     const shadow = host.attachShadow({ mode: "closed" })
     const pet = document.createElement("div")
     pet.setAttribute("aria-label", "龙娘")
-    pet.title = "点一下打招呼，拖动后松手抛出"
+    pet.title = "轻点互动，鼠标在头顶来回滑动摸头，按住拖动"
     pet.style.cssText = "position:relative;width:100%;aspect-ratio:1;cursor:grab"
     const bubble = document.createElement("div")
     bubble.style.cssText = "position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:min(278px,95vw);box-sizing:border-box;padding:8px 15px;background:linear-gradient(120deg,#fffafd,#f6ecff);color:#4e306c;border:1px solid #d7b8ef;border-radius:22px;box-shadow:0 3px 8px #69438429;font:700 19px/1.4 'Microsoft YaHei UI',sans-serif;text-align:center;z-index:2;pointer-events:none"
@@ -52,16 +53,28 @@ export function createDragon(surface: Surface) {
     let frame = 0
     let speechTimer = 0
     let queued = ""
+    const touch = createTouch()
+    let activePointer: number | undefined
+    let feedback: Animation | undefined
+    let lastClipAt = -Infinity
+    let touchTimer = 0
+    let reminderUntil = 0
+    let manual = false
 
     function play(name: string, temporary = false, speed = 1) {
+        manual = false
         action = temporary ? name : ""
         player.play(name, temporary, speed)
     }
 
     function react(name: string) {
         if (!visible) return
+        clearTimeout(touchTimer)
         if (action === "flight" || action === "drag") queued = name
-        else play(name, true)
+        else {
+            play(name, true)
+            manual = true
+        }
     }
 
     function idle() {
@@ -69,7 +82,7 @@ export function createDragon(surface: Surface) {
         if (queued) {
             const name = queued
             queued = ""
-            play(name, true)
+            react(name)
         } else if (period !== daypart()) {
             period = daypart()
             click = leisure = 0
@@ -179,6 +192,13 @@ export function createDragon(surface: Surface) {
         if (!visible) return
         visible = false
         cancelAnimationFrame(frame)
+        clearTimeout(touchTimer)
+        feedback?.cancel()
+        touch.reset()
+        activePointer = undefined
+        host.onpointermove = host.onpointerup = host.onpointercancel = host.onlostpointercapture = null
+        reminderUntil = 0
+        lastClipAt = -Infinity
         player.stop()
         clearTimeout(speechTimer)
         bubble.hidden = true
@@ -259,18 +279,68 @@ export function createDragon(surface: Surface) {
         ], { duration: 265, easing: "ease-out" })
     }
     pet.style.transformOrigin = "50% 100%"
+
+    function respond([clip, line]: TouchScene, x: number, pat = false) {
+        const now = performance.now()
+        if (motion) {
+            const angle = (x - .5) * (pat ? 9 : -8)
+            feedback?.cancel()
+            feedback = pet.animate([
+                { rotate: "0deg", scale: "1" },
+                { rotate: angle+"deg", scale: pat ? "1.02 .95" : "1.01 .98", offset: .28 },
+                { rotate: -angle*.28+"deg", scale: "1 1.01", offset: .7 },
+                { rotate: "0deg", scale: "1" },
+            ], { duration: pat ? 480 : 230, easing: "ease-out" })
+        }
+        if (manual || now < reminderUntil) return
+        // Give instant feedback on each tap, but decode only the newest
+        // reaction in a burst and never restart a currently playing clip.
+        clearTimeout(touchTimer)
+        if (action === clip) return
+        const start = () => {
+            if (!visible || manual || action === "drag" || action === "flight") return
+            lastClipAt = performance.now()
+            play(clip, true)
+            say(line)
+        }
+        const delay = lastClipAt + 400 - now
+        if (delay > 0) touchTimer = window.setTimeout(start, delay)
+        else start()
+    }
+
+    function localPoint(e: PointerEvent) {
+        const box = host.getBoundingClientRect()
+        return [(e.clientX-box.left)/box.width, (e.clientY-box.top)/box.height] as const
+    }
+    host.addEventListener("pointermove", e => {
+        if (activePointer !== undefined || e.buttons || e.pointerType !== "mouse" || !e.isPrimary ||
+            action === "drag" || action === "flight" || manual) return
+        const [x,y] = localPoint(e)
+        const scene = touch.stroke(x, y, performance.now())
+        if (scene) respond(scene, x, true)
+    })
+    host.onpointerleave = touch.leave
     host.onpointerdown = e => {
-        if (e.button !== 0 || !e.isPrimary) return
-        cancelAnimationFrame(frame)
-        action = "drag"
+        touch.leave()
+        if (activePointer !== undefined || e.button !== 0 || !e.isPrimary) return
+        activePointer = e.pointerId
+        const [x,y] = localPoint(e)
         const trail = [e]
         host.setPointerCapture(e.pointerId)
         const originX = left, originY = top
+        // Grabbing the pet mid-flight stops it at the point of contact.
+        const caught = action === "drag" || action === "flight"
+        if (caught) cancelAnimationFrame(frame)
         let dragged = false
         host.onpointermove = event => {
+            if (activePointer !== event.pointerId) return
             const dx = event.screenX - e.screenX, dy = event.screenY - e.screenY
             if (!dragged && Math.abs(dx) + Math.abs(dy) > 4) {
                 dragged = true
+                cancelAnimationFrame(frame)
+                clearTimeout(touchTimer)
+                feedback?.cancel()
+                touch.reset()
                 play("drag")
                 if (motion) pet.animate([{ rotate: "0deg" }, { rotate: "6deg" }, { rotate: "0deg" }], 350)
                 action = "drag"
@@ -281,17 +351,26 @@ export function createDragon(surface: Surface) {
                 move(originX + dx, originY + dy)
             }
         }
-        host.onlostpointercapture = event => {
+        const finish = (event: PointerEvent) => {
+            if (event.pointerId !== activePointer) return
+            activePointer = undefined
             host.onpointermove = null
+            host.onpointerup = host.onpointercancel = host.onlostpointercapture = null
             if (!visible) return
             if (!dragged) {
-                squash()
-                const scenes = daypart().click
-                const [clip, line] = scenes[click++ % scenes.length]!
-                play(clip, true)
-                say(line)
+                if (caught) {
+                    move(left, top, true)
+                    action = ""
+                    idle()
+                    return
+                }
+                if (event.type !== "pointerup" || event.button !== 0) return
+                respond(touch.tap(x, y, performance.now(), () => {
+                    const scenes = daypart().click
+                    return scenes[click++ % scenes.length]!
+                }), x)
             }
-            else if (motion) {
+            else if (motion && event.type === "pointerup") {
                 const last = trail[trail.length - 1]!
                 const start = trail.reduce((a, b) => Math.abs(last.timeStamp - b.timeStamp - 75) <
                     Math.abs(last.timeStamp - a.timeStamp - 75) ? b : a)
@@ -305,16 +384,18 @@ export function createDragon(surface: Surface) {
                 } else toss(dx * boost, dy * boost)
             } else { move(left,top,true); action = ""; idle() }
         }
+        host.onpointerup = host.onpointercancel = host.onlostpointercapture = finish
     }
 
     function setMood(next: string) {
         const previous = mood
         mood = next
-        if (visible && !action && mood === "rest" && previous !== mood) react("14")
+        if (visible && !action && mood === "rest" && previous !== mood) play("14", true)
         else idle()
     }
     function remind() {
         const [clip, line] = daypart().reminder
+        reminderUntil = performance.now() + 12000
         react(clip)
         say(line, 12000)
     }
