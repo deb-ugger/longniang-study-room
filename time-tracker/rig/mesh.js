@@ -20,7 +20,7 @@ export async function createMesh(canvas) {
     shader(gl.FRAGMENT_SHADER,`
         precision highp float;
         uniform sampler2D atlas;
-        uniform vec2 face;
+        uniform vec3 face;
         in vec2 uv;
         out vec4 color;
         void main(){
@@ -29,25 +29,48 @@ export async function createMesh(canvas) {
             if(face.x>=0.){
                 vec2 p=uv*1254.;
                 float side=p.x<333.?-1.:1.;
-                vec2 d=p-vec2(333.+side*73.,442.);
-                float u=d.x*side/54.;
-                float lid=451.-12.*u*u-3.*u;
-                float roof=398.+16.*u*u;
-                float mask=smoothstep(roof-9.,roof+5.,p.y)*(1.-smoothstep(473.,487.,p.y));
-                mask*=smoothstep(-.94,-.71,u)*(1.-smoothstep(1.06,1.34,u));
-                mask=max(mask,smoothstep(405.,418.,p.y)*(1.-smoothstep(433.,442.,p.y))
-                    *smoothstep(.65,.92,u)*(1.-smoothstep(1.32,1.5,u)));
-                vec3 skin=mix(vec3(.955,.823,.781),vec3(.998,.912,.877),smoothstep(393.,470.,p.y));
-                float line=(1.-smoothstep(3.,5.6,abs(p.y-lid)))*(1.-smoothstep(.68,1.,abs(u)));
-                vec3 closed=mix(skin,vec3(.22,.14,.31),line);
-                c.rgb=mix(c.rgb,closed*c.a,mask*face.x);
-                vec2 mouth=p-vec2(333.,490.);
-                c.rgb=mix(c.rgb,vec3(.992,.91,.874)*c.a,face.y*(1.-smoothstep(6.,12.,length(mouth))));
-                float smile=(1.-smoothstep(1.6,3.4,abs(mouth.y+mouth.x*mouth.x*.026)))
-                    *(1.-smoothstep(9.,14.,abs(mouth.x)));
-                c.rgb=mix(c.rgb,vec3(.41,.19,.29)*c.a,smile*face.y);
-                vec2 blush=(p-vec2(333.+side*107.,485.))/vec2(44.,17.);
-                c.rgb=mix(c.rgb,vec3(.98,.46,.55)*c.a,.48*face.y*exp(-dot(blush,blush)));
+                // Mirrored eye coordinates, adjusted for the asymmetric fringe.
+                float x=(p.x-(333.+side*74.))*side;
+                float y=p.y+(side>0.?3.:0.);
+                float roof=400.+.0068*x*x;
+                float edge=477.-.006*x*x;
+                float iris=(1.-smoothstep(27.,41.,abs(x)))*
+                    smoothstep(roof+6.,roof+18.,y)*(1.-smoothstep(edge-9.,edge+1.,y));
+                // Move the painted catchlight with the pupil, leaving the lashes fixed.
+                c=texture(atlas,uv-vec2(8.,4.)*face.z*iris/1254.);
+                float blink=face.x;
+                float blush=face.y;
+                float crease=455.-.0062*x*x;
+                float lash=mix(roof+7.,crease,blink);
+                float mask=smoothstep(-41.,-31.,x)*(1.-smoothstep(49.,57.,x));
+                mask*=smoothstep(roof-9.,roof+1.,y)*(1.-smoothstep(edge-1.,edge+4.,y));
+                // Outer lashes cross the hair. Reveal the lavender lock behind them.
+                float corner=smoothstep(44.,56.,x)*(1.-smoothstep(73.,79.,x));
+                corner*=smoothstep(410.,428.,y)*(1.-smoothstep(431.,445.,y));
+                c.rgb=mix(c.rgb,vec3(.87,.837,.939)*c.a,corner*smoothstep(0.,.4,blink));
+                float cover=1.-smoothstep(lash-2.,lash+2.,y);
+                float bottom=mix(edge+4.,crease,blink);
+                float lower=smoothstep(bottom-2.,bottom+2.,y);
+                vec3 skin=mix(vec3(.963,.834,.796),vec3(.993,.902,.865),smoothstep(398.,474.,y));
+                float transition=smoothstep(.0,.24,blink);
+                c.rgb=mix(c.rgb,skin*c.a,mask*transition*max(cover,lower));
+                float taper=smoothstep(-35.,-7.,x)*(1.-smoothstep(31.,62.,x));
+                float width=mix(6.,3.4,blink)*taper;
+                float ink=(1.-smoothstep(width-.85,width+1.,abs(y-lash)))*taper;
+                float flick=abs(y-lash+(x-34.)*.42);
+                ink=max(ink,(1.-smoothstep(1.,3.,flick))*smoothstep(31.,37.,x)*(1.-smoothstep(39.,50.,x)));
+                c.rgb=mix(c.rgb,vec3(.26,.165,.33)*c.a,ink*transition);
+                vec2 cheek=vec2(x-16.,y-486.);
+                vec2 local=cheek/vec2(33.,14.);
+                float tint=exp(-dot(local,local));
+                float marks=1.-smoothstep(.5,1.6,abs(mod(cheek.x+cheek.y*.42+4.,8.)-4.));
+                marks*=(1.-smoothstep(11.,16.,abs(cheek.x)))*(1.-smoothstep(3.,6.,abs(cheek.y)));
+                c.rgb=mix(c.rgb,vec3(.978,.398,.472)*c.a,blush*(.36*tint+.23*marks));
+                vec2 m=p-vec2(333.,489.);
+                float mouth=1.-smoothstep(1.6,3.,abs(m.y-1.5+.039*m.x*m.x));
+                mouth*=1.-smoothstep(6.,10.,abs(m.x));
+                c.rgb=mix(c.rgb,vec3(.992,.91,.874)*c.a,blush*(1.-smoothstep(6.,11.,length(m))));
+                c.rgb=mix(c.rgb,vec3(.405,.215,.33)*c.a,mouth*blush);
             }
             color=c*smoothstep(.025,.16,c.a);
         }`)
@@ -82,9 +105,9 @@ export async function createMesh(canvas) {
     gl.bufferData(gl.ARRAY_BUFFER,vertices.byteLength,gl.DYNAMIC_DRAW)
     gl.enableVertexAttribArray(0)
     gl.vertexAttribPointer(0,4,gl.FLOAT,false,0,0)
-    function draw(rect,transform,blink=-1,blush=0) {
+    function draw(rect,transform,blink=-1,blush=0,look=0) {
         gl.bindTexture(gl.TEXTURE_2D,textures[rect?0:1])
-        gl.uniform2f(face,blink,blush)
+        gl.uniform3f(face,blink,blush,look)
         const [x,y,w,h]=rect||[0,0,1254,1254]
         let i=0
         for(let row=0;row<=N;row++) for(let col=0;col<=N;col++){

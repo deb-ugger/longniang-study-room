@@ -25,11 +25,18 @@ function pivot(x,y,angle){
 
 const lean=joint(), neck=joint(), hair=joint(), flight=joint(), swing=joint()
 const tail=Array.from({length:6},joint)
+let blush=0, look=0, shyBlink=0, nextBlink=2.1
 let pose={}, time=0, lastTap=-10, landing=-10, lastInput=0, demo=-10
 let tilt=0, nod=0, flow=0, spread=0, tip=0, tap=0, dip=0
 const angles=new Float32Array(6)
 function receive(event){
-    if(event.click){lastTap=time;return}
+    if(event.click){
+        if(time-lastTap>.9){
+            lastTap=time
+            nextBlink=time+3.6
+        }
+        return
+    }
     if(event.land)landing=time
     pose=event
     lastInput=time
@@ -46,7 +53,13 @@ else{
 function step(dt){
     time+=dt
     const since=time-lastTap
-    tap=ease(since/.12)*ease((1.2-since)/.45)
+    // Ease from the previous pose when tapped again, letting the blush fade last.
+    if(time>nextBlink+.2)nextBlink=time+3.5
+    const smooth=(value,target,rate)=>value+(target-value)*(1-Math.exp(-rate*dt))
+    tap=smooth(tap,since>.12 && since<1.05 ? 1 : 0,7)
+    blush=smooth(blush,since>.16 && since<1.4 ? 1 : 0,since<1.4?6:3)
+    look=smooth(look,since>.12 && since<.97 ? 1 : 0,14)
+    shyBlink=ease((since-.035)/.095)*ease((.29-since)/.16)
     const t=time-landing
     dip=sin(Math.min(Math.PI,t*12))*Math.exp(-t*4)
     const force=Math.exp(-Math.max(0,time-lastInput-.04)*9)
@@ -54,7 +67,7 @@ function step(dt){
     const falling=Math.tanh((pose.vy||0)*force/850)
     spread=flight(pose.fly||time-demo<2.1?1:0,80,16,dt)
     tilt=lean(-velocity*.145+tap*.035,88,14,dt)
-    nod=neck(tilt*.7+tap*.11+.017*sin(time*1.8),120,14,dt)
+    nod=neck(tilt*.7+tap*.064+.017*sin(time*1.8),120,14,dt)
     flow=hair(-velocity*21+tilt*24+4*sin(time*2.3),60,9,dt)
     tip=swing(spread*sin(time*10.5),130,12,dt)
     let angle=.22*sin(time*2.7)+velocity*.42-falling*.22-tap*.35
@@ -108,10 +121,9 @@ function paint(){
         return [250+(x-250)*(1-foot)+(u-.5)*226+flow*skirt*.34+arm*tap*6,
             y-30+(373-lift-y+30)*v/.98+skirt*2*sin(time*2.3+u*5)-arm*12*tap]
     })
-    const head=pivot(x,y-4,nod)
-    const cycle=time%3.76
-    const blink=Math.max(ease(1-Math.abs(cycle-2.1)/.105),ease((time-lastTap)/.08)*ease((lastTap+.45-time)/.15))
-    draw([24,20,608,602],(u,v)=>head((u-.5)*234+ease((v-.72)*4)*flow*.22,(v-.85)*223),blink,tap)
+    const head=pivot(x-5*tap,y-4+tap*11,nod)
+    const blink=Math.max(ease(1-Math.abs(time-nextBlink)/.12),shyBlink)
+    draw([24,20,608,602],(u,v)=>head((u-.5)*234+ease((v-.72)*4)*flow*.22,(v-.85)*223),blink,blush,look)
 }
 let previous=performance.now(), remainder=0
 function animate(now){
