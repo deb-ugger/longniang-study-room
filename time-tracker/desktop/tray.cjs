@@ -96,7 +96,8 @@ function createTray({ open, exit, command, notice }) {
         clearTimeout(release)
         const token = ++generation
         const point = screen.getCursorScreenPoint()
-        const area = screen.getDisplayNearestPoint(point).workArea
+        // A tray click may be inside the taskbar, outside the work area.
+        const area = screen.getDisplayNearestPoint(point).bounds
         items = menu()
         if (!popup) {
             const w = popup = new BrowserWindow({
@@ -115,9 +116,10 @@ function createTray({ open, exit, command, notice }) {
         const width = Math.min(194,area.width)
         const height = Math.min(area.height,16+items.reduce((h,i) =>
             h+(i.type==="separator"?10:i.click?31:32),0))
-        const x = Math.max(area.x,Math.min(point.x-width/2,area.x+area.width-width))
-        const y = point.y-height>=area.y ? point.y-height :
-            Math.max(area.y,Math.min(point.y,area.y+area.height-height))
+        const right = area.x + area.width
+        const bottom = area.y + area.height
+        const x = point.x + width <= right ? point.x : Math.max(area.x, point.x - width)
+        const y = point.y - height >= area.y ? point.y - height : Math.min(point.y, bottom - height)
         popup.setBounds({x:Math.round(x),y:Math.round(y),width,height})
         popup.webContents.send("studio","tray",{token,items:items.map(({click,...item})=>({...item,action:!!click}))})
         popup.show()
