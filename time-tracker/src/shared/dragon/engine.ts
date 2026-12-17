@@ -32,8 +32,10 @@ export function createDragon(surface: Surface) {
     shadow.append(bubble, pet)
     const motion = !matchMedia("(prefers-reduced-motion: reduce)").matches
 
+    let flightClipDone = false
     const player = createPlayer(pet, surface.source, () => {
-        if (action !== "flight") {
+        if (action === "flight") flightClipDone = true
+        else if (action !== "drag") {
             action = ""
             idle()
         }
@@ -50,6 +52,8 @@ export function createDragon(surface: Surface) {
     let left = 0
     let top = 0
     let frame = 0
+    let dragFrame = 0
+    let lastPosition: { x: number; y: number; size: number; settled: boolean } | undefined
     let speechTimer = 0
     let queued = ""
 
@@ -134,7 +138,12 @@ export function createDragon(surface: Surface) {
         if (surface.position) {
             host.style.left = Math.max(Math.ceil(size/8), Math.ceil((300-size)/2)) + "px"
             host.style.top = "94px"
-            surface.position(left, top, size, settled)
+            const px = Math.round(left), py = Math.round(top)
+            if (!lastPosition || lastPosition.x !== px || lastPosition.y !== py ||
+                lastPosition.size !== size || (settled && !lastPosition.settled)) {
+                lastPosition = { x: px, y: py, size, settled }
+                surface.position(px, py, size, settled)
+            }
         } else {
             host.style.left = left + "px"
             host.style.top = top + "px"
@@ -179,6 +188,10 @@ export function createDragon(surface: Surface) {
         if (!visible) return
         visible = false
         cancelAnimationFrame(frame)
+        cancelAnimationFrame(dragFrame)
+        dragFrame = 0
+        lastPosition = undefined
+        host.onpointermove = host.onlostpointercapture = null
         player.stop()
         clearTimeout(speechTimer)
         bubble.hidden = true
@@ -192,6 +205,8 @@ export function createDragon(surface: Surface) {
         let bounced = false
         let descending = false
         let height = 0
+        let descentStart = 0
+        let descentDuration = 0
         let previous = performance.now()
         const step = (now: number) => {
             if (!host.isConnected) return
@@ -200,14 +215,18 @@ export function createDragon(surface: Surface) {
             const box = bounds(x, y)
             const { right, bottom: floor } = box
             if (descending) {
-                const progress = player.progress()
+                // Physics follows the monotonic frame clock even if the video
+                // decoder waits for a keyframe, stalls, or switches resolution.
+                const progress = Math.min(1, Math.max(0, (now - descentStart) / descentDuration))
                 vx *= Math.exp(-1.18 * elapsed)
                 x = Math.max(box.left, Math.min(right, x + vx * elapsed))
                 y = floor - height * (1 - progress * progress * (3 - 2 * progress))
                 move(x, y, progress >= 1)
                 if (progress < 1) frame = requestAnimationFrame(step)
                 else {
-                    action = ""
+                    // A late first frame may leave a short tail to play on the
+                    // ground. The player's stall watchdog also releases this state.
+                    action = flightClipDone ? "" : "touchdown"
                     nextBreak = performance.now() + 12000
                     idle()
                 }
@@ -224,6 +243,10 @@ export function createDragon(surface: Surface) {
                     const rate = glide ? 1.35 - .35 * ratio : 1.2 - .4 * ratio
                     const flight = vx < 0 ? "move03left" : "move03right"
                     descending = true
+                    // Native timings: 273 frames at 30 fps, 192 at 60 fps.
+                    descentStart = now
+                    descentDuration = (glide ? 9100 : 3200) / rate
+                    flightClipDone = false
                     vx = Math.max(-450, Math.min(450, vx))
                     play(glide ? flight : "spin", true, rate)
                     action = "flight"
@@ -242,12 +265,10 @@ export function createDragon(surface: Surface) {
                 x = Math.max(box.left, Math.min(x, right))
                 y = Math.max(box.top, Math.min(y, floor))
             }
-            move(x, y)
-            if (descending || y < floor || vy || Math.abs(vx) >= 12) frame = requestAnimationFrame(step)
-            else {
-                move(x, y, true)
-                play("landing", true)
-            }
+            const moving = descending || y < floor || vy !== 0 || Math.abs(vx) >= 12
+            move(x, y, !moving)
+            if (moving) frame = requestAnimationFrame(step)
+            else play("landing", true)
         }
         frame = requestAnimationFrame(step)
     }
@@ -266,6 +287,11 @@ export function createDragon(surface: Surface) {
         const trail = [e]
         host.setPointerCapture(e.pointerId)
         const originX = left, originY = top
+        let targetX = left, targetY = top
+        const flushDrag = () => {
+            dragFrame = 0
+            move(targetX, targetY)
+        }
         let dragged = false
         host.onpointermove = event => {
             const dx = event.screenX - e.screenX, dy = event.screenY - e.screenY
@@ -278,12 +304,18 @@ export function createDragon(surface: Surface) {
             if (dragged) {
                 trail.push(event)
                 while (trail.length > 1 && event.timeStamp - trail[0]!.timeStamp > 150) trail.shift()
-                move(originX + dx, originY + dy)
+                targetX = originX + dx
+                targetY = originY + dy
+                if (!dragFrame) dragFrame = requestAnimationFrame(flushDrag)
             }
         }
         host.onlostpointercapture = event => {
             host.onpointermove = null
             if (!visible) return
+            if (dragFrame) {
+                cancelAnimationFrame(dragFrame)
+                flushDrag()
+            }
             if (!dragged) {
                 squash()
                 const scenes = daypart().click

@@ -2,9 +2,8 @@
 import shutil
 from pathlib import Path
 import subprocess
+import tempfile
 
-import imageio_ffmpeg
-from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
 PACK = ROOT / "dist_study_data" / "pet.zip"
@@ -23,27 +22,43 @@ EXTRA = {"coding": "写代码", "tail": "用龙尾拍打地面", "knock": "原�
          "stretch": "超大伸懒腰", "cat": "撸猫", "bubbles": "龙息吐泡泡特效"}
 ACTIONS = ("idle", "spin", "idle03", "idle04", "idle06", "drag", "landing", "move03left", "move03right",
            "work04", "01", "05", "08", "09", "13", "14", "18", "20")
+VARIANT_SIZES = (*SIZES, *WEB_SIZES)
+# These consumers load videos directly, outside the dual-buffer player.
+REQUIRED = {(120, "01"), (375, "idle03"), *((160, name) for name in ("knock", "tail", "09", "13", "14"))}
+
+
+def stage_clip(source, target):
+    if target.is_file() and target.stat().st_mtime_ns == source.stat().st_mtime_ns:
+        return
+    with tempfile.TemporaryDirectory(dir=target.parent) as folder:
+        temp = Path(folder) / target.name
+        try:
+            temp.hardlink_to(source)
+        except OSError:
+            shutil.copy2(source, temp)
+        temp.replace(target)
 
 
 def install_clips():
+    CLIPS.mkdir(parents=True, exist_ok=True)
+    available = {path.name for path in MASTER.glob("*.webm")}
     for name in (*ACTIONS, *EXTRA):
-        for size in (512, *SIZES, *WEB_SIZES):
-            source = MASTER / (f"{name}.webm" if size == 512 else f"{size}-{name}.webm")
-            if not source.exists():
-                if size == 512:
-                    raise RuntimeError(f"缺少动画 {source.name}，请先运行 python smooth_clips.py")
-                continue
-            target = CLIPS / source.name
-            if not target.exists() or target.stat().st_mtime_ns != source.stat().st_mtime_ns:
-                temp = target.with_suffix(".partial")
-                try:
-                    temp.hardlink_to(source)
-                except OSError:
-                    shutil.copy2(source, temp)
-                temp.replace(target)
+        master = MASTER / f"{name}.webm"
+        if master.name not in available:
+            raise RuntimeError(f"缺少动画 {master.name}，请先运行 python smooth_clips.py")
+        stage_clip(master, CLIPS / master.name)
+        for size in VARIANT_SIZES:
+            filename = f"{size}-{name}.webm"
+            if filename in available:
+                stage_clip(MASTER / filename, CLIPS / filename)
+            elif (size, name) in REQUIRED:
+                stage_clip(master, CLIPS / filename)
 
 
 def portrait():
+    import imageio_ffmpeg
+    from PIL import Image
+
     size = 134
     source = MASTER / f"{size}-idle.webm"
     if not source.exists():

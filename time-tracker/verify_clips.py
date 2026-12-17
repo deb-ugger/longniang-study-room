@@ -72,8 +72,12 @@ if __name__ == "__main__":
     results = []
     with ThreadPoolExecutor(3) as pool:
         for size in (*SIZES, *WEB_SIZES, 512):
+            names = [name for name in (*ACTIONS,*EXTRA)
+                     if size == 512 or (MASTER / f"{size}-{name}.webm").is_file()]
+            if not names:
+                continue
             rows = list(pool.map(lambda name: inspect(name, size, "--repair" in sys.argv),
-                                 (*ACTIONS,*EXTRA)))
+                                 names))
             results.extend(rows)
             print(size, *(sum(item[k] for item in rows) for k in ("frames","edges","empty","debris")), flush=True)
             (MASTER.parent/"animation-check.json").write_text(json.dumps(results, indent=2))

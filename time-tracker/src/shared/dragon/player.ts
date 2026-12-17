@@ -21,16 +21,18 @@ export function createPlayer(stage: HTMLElement, source: (key: string) => string
     let once = false
     let rate = 1
     let failed = false
+    const unavailable = new Set<string>()
 
     function key(name: string) {
         const pixels = Math.ceil(stage.offsetWidth * devicePixelRatio)
         const width = sizes.find(s => s >= pixels) ?? 512
-        return width === 512 ? name : width + "-" + name
+        const variant = width + "-" + name
+        return width === 512 || unavailable.has(variant) ? name : variant
     }
 
     function prepare(video: HTMLVideoElement, name: string) {
         const id = key(name)
-        if (video.dataset.key === id) return
+        if (video.dataset.key === id && !video.error) return
         video.dataset.key = id
         video.style.width = wide.has(name) ? "125%" : "100%"
         video.style.left = wide.has(name) ? "-12.5%" : "0"
@@ -39,7 +41,7 @@ export function createPlayer(stage: HTMLElement, source: (key: string) => string
     }
 
     function play(name: string, temporary = false, speed = 1, resume = 0) {
-        if (!temporary && active === name && (pending ?? front)?.dataset.key === key(name) && !failed) return
+        if (!temporary && !once && active === name && (pending ?? front)?.dataset.key === key(name) && !failed) return
         const request = ++serial
         clearTimeout(timer)
         active = name
@@ -60,13 +62,23 @@ export function createPlayer(stage: HTMLElement, source: (key: string) => string
             failed = true
             pending = undefined
             video.pause()
+            const id = video.dataset.key
             delete video.dataset.key
+            // A native size is a cache, never a hard dependency. Avoid probing
+            // a missing variant again on every idle tick or animation switch.
+            if (id && id !== name) {
+                unavailable.add(id)
+                play(name, temporary, speed, video.currentTime || resume)
+                return
+            }
             if (temporary) ended()
         }
         video.onerror = fail
-        timer = window.setTimeout(fail, 5000)
+        timer = window.setTimeout(fail, video.dataset.key === name ? 5000 : 1600)
         video.onended = () => {
-            if (request === serial) ended()
+            if (request !== serial || failed) return
+            clearTimeout(timer)
+            ended()
         }
         video.requestVideoFrameCallback(() => {
             if (request !== serial || failed) return
@@ -81,7 +93,25 @@ export function createPlayer(stage: HTMLElement, source: (key: string) => string
                 old.onerror = old.onended = null
             }
             const back = videos.find(v => v !== video)!
-            prepare(back, temporary ? "idle" : "drag")
+            const preload = temporary ? "idle" : "drag"
+            back.onerror = () => {
+                const id = back.dataset.key
+                if (request !== serial || !id || id === preload) return
+                unavailable.add(id)
+                prepare(back, preload)
+            }
+            prepare(back, preload)
+            // Some platform decoders stall after the first frame or never
+            // dispatch ended. Keep the state machine live in either case.
+            let previous = video.currentTime
+            const watch = () => {
+                if (request !== serial || failed) return
+                if (video.ended) return ended()
+                if (video.currentTime === previous) return fail()
+                previous = video.currentTime
+                timer = window.setTimeout(watch, 1750)
+            }
+            timer = window.setTimeout(watch, 1750)
         })
         void video.play().catch(fail)
     }
@@ -105,12 +135,5 @@ export function createPlayer(stage: HTMLElement, source: (key: string) => string
         front = pending = undefined
     }
 
-    function progress() {
-        if (failed) return 1
-        if (pending || !front) return 0
-        if (front.ended) return 1
-        return front.duration ? Math.min(.9999, front.currentTime / front.duration) : 0
-    }
-
-    return { play, resize, stop, progress }
+    return { play, resize, stop }
 }
