@@ -1,4 +1,4 @@
-const { app, Menu, Tray } = require("electron")
+const { app, BrowserWindow, ipcMain, Menu, screen, Tray } = require("electron")
 const path = require("node:path")
 
 function duration(seconds) {
@@ -73,13 +73,72 @@ function createTray({ open, exit, command, notice }) {
             { type:"separator" },
             { label:"退出自习室", click:exit },
         )
-        return Menu.buildFromTemplate(items)
+        return items
+    }
+    let popup, release, generation = 0
+    let items = []
+    function dismiss() {
+        generation++
+        items = []
+        popup?.hide()
+        clearTimeout(release)
+        release = setTimeout(() => popup?.destroy(), 30000)
+    }
+    function choose(event, token, index) {
+        if (!popup?.isVisible() || event.sender !== popup.webContents || token !== generation) return
+        const item = items[index]
+        if (index !== -1 && (!Number.isInteger(index) || !item?.click || item.enabled === false)) return
+        dismiss()
+        item?.click({checked: !item.checked})
+    }
+    ipcMain.on("ui", choose)
+    async function showMenu() {
+        clearTimeout(release)
+        const token = ++generation
+        const point = screen.getCursorScreenPoint()
+        const area = screen.getDisplayNearestPoint(point).workArea
+        items = menu()
+        if (!popup) {
+            const w = popup = new BrowserWindow({
+                show:false, frame:false, transparent:true, skipTaskbar:true,
+                alwaysOnTop:true, resizable:false, thickFrame:false, hasShadow:false,
+                webPreferences:{preload:path.join(__dirname,"studio-preload.cjs"),
+                    contextIsolation:true, nodeIntegration:false, sandbox:true}
+            })
+            w.on("blur", dismiss)
+            w.on("closed", () => { if (popup === w) popup = undefined })
+            w.webContents.setWindowOpenHandler(() => ({action:"deny"}))
+            w.webContents.on("will-navigate", e => e.preventDefault())
+            await w.loadFile(path.join(__dirname,"tray.html"))
+        }
+        if (!popup || generation !== token) return
+        const width = Math.min(194,area.width)
+        const height = Math.min(area.height,16+items.reduce((h,i) =>
+            h+(i.type==="separator"?10:i.click?31:32),0))
+        const x = Math.max(area.x,Math.min(point.x-width/2,area.x+area.width-width))
+        const y = point.y-height>=area.y ? point.y-height :
+            Math.max(area.y,Math.min(point.y,area.y+area.height-height))
+        popup.setBounds({x:Math.round(x),y:Math.round(y),width,height})
+        popup.webContents.send("studio","tray",{token,items:items.map(({click,...item})=>({...item,action:!!click}))})
+        popup.show()
+        popup.focus()
     }
     pulse(null)
     icon.on("click", open)
-    // Build on demand so the countdown is current without replacing an open native menu.
-    icon.on("right-click", () => icon.popUpContextMenu(menu()))
-    return { pulse, autostart, reportStartup, destroy() { if (!icon.isDestroyed()) icon.destroy() } }
+    icon.on("right-click", () => {
+        if (popup?.webContents.isLoadingMainFrame()) return
+        showMenu().catch(() => {
+            popup?.destroy()
+            if (!icon.isDestroyed()) icon.popUpContextMenu(Menu.buildFromTemplate(menu()))
+        })
+    })
+    return { pulse, autostart, reportStartup, destroy() {
+        ipcMain.removeListener("ui",choose)
+        generation++
+        popup?.destroy()
+        clearTimeout(release)
+        if (!icon.isDestroyed()) icon.destroy()
+    } }
 }
 
 module.exports = createTray
