@@ -7,6 +7,7 @@
   <strong><img src="../public/images/longniang-48.png" width="32" height="32" alt=""> 龙娘自习室</strong>
   <div id="connection"><span id="edge">Edge</span><span id="chrome">Chrome</span>
   <button class="link" id="connect">连接浏览器</button></div>
+  <nav id="utilities"><button id="openReview" disabled>今日复盘</button><button id="openPrefs" disabled>设置</button></nav>
   <div class="window-buttons">
     <button aria-label="最小化" data-send="minimize">―</button>
     <button aria-label="最大化或还原" data-send="maximize">□</button>
@@ -53,11 +54,50 @@
       <div class="segment" id="filter"><button data-value="全部">全部</button><button data-value="网站">网站</button><button data-value="应用">应用</button></div>
       <input type="search" id="search" placeholder="查找网站或应用" aria-label="查找网站或应用">
     </div>
-    <div class="grid column"><span>名称</span><span>来源</span><span>分类</span><span title="包含与前台重叠的播放时间，单独统计">媒体播放 ⓘ</span><span>前台时长</span></div>
+    <div class="grid column"><span>名称</span><span>来源</span><span>分类</span><span title="站内播放已去重。同域并行播放明细可能重叠，媒体与前台时长单独统计。">媒体播放 ⓘ</span><span>前台时长</span></div>
     <div id="list"></div>
   </section>
-  <footer><span id="hint">娱乐满 2 分钟提醒</span><button id="exit" class="link" data-send="exit">退出自习室</button></footer>
+  <footer><span id="hint">娱乐满 30 秒、2 分钟、5 分钟提醒，10 分钟可选拦截</span><button hidden id="allow" title="仅临时解除娱乐干预，不影响专注计时限制">放行 5 分钟</button><button id="exit" class="link" data-send="exit">退出自习室</button></footer>
 </main>
+<dialog class="journal" id="review" aria-labelledby="reviewTitle">
+  <div class="heading"><h2 id="reviewTitle">今日复盘</h2><small id="reviewDate"></small><button class="link" data-close aria-label="关闭复盘">×</button></div>
+  <section class="achievement"><small>今天学了</small><strong id="reviewTime"></strong><span id="goalText"></span>
+    <progress id="goalProgress" aria-label="学习目标进度"></progress>
+    <span id="streak"></span>
+  </section>
+  <small>按采样时的分类统计，自启用复盘起记录。旧记录仍可在主界面查看。</small>
+  <div class="heading"><b>每小时学习时长</b><small id="peak"></small></div>
+  <div id="hourChart"></div>
+  <dl class="measures">
+    <div><dt>最长连续学习</dt><dd id="longest"></dd></div>
+    <div><dt>分心次数</dt><dd id="distractions"></dd></div>
+    <div><dt>累计分心</dt><dd id="away"></dd></div>
+    <div><dt>平均回归用时</dt><dd id="average"></dd></div>
+  </dl>
+  <div class="actions"><button class="link" id="reviewPrefs">设置目标与导出目录</button><button class="primary" id="exportToday">导出到 Obsidian</button></div>
+  <small role="status" id="exportNotice"></small>
+</dialog>
+<dialog class="journal" id="preferences" aria-labelledby="prefsTitle">
+  <div class="heading"><h2 id="prefsTitle">自习室设置</h2><button class="link" data-close aria-label="关闭设置">×</button></div>
+  <form id="prefsForm">
+    <div class="numberRow">
+      <label>每日学习目标（分钟）<input id="goal" required type="number" min="1" max="1440"></label>
+      <label>闲置暂停计时（秒）<input id="idle" required type="number" min="1" max="3600"></label>
+    </div>
+    <div class="switches">
+      <label><input type="checkbox" id="autostart">开机自启</label>
+      <label><input type="checkbox" id="petHidden">隐藏桌宠</label>
+      <label><input type="checkbox" id="dnd">勿扰模式（静音并暂停干预）</label>
+      <label><input type="checkbox" id="block">娱乐满 10 分钟拦截当前网站</label>
+    </div>
+    <div class="heading"><b>自动分类</b><button type="button" class="link" id="addRule">＋ 添加规则</button></div>
+    <small>站点手动分类优先。自动规则从上到下匹配，最多 40 条。指定页面填域名和路径，不含查询参数。</small>
+    <div id="rules"></div>
+    <div class="heading"><b>Obsidian 复盘</b><label><input type="checkbox" id="auto">自动导出</label></div>
+    <div class="destination"><input id="folder" aria-label="导出目录" placeholder="选择本机笔记文件夹"><button type="button" data-send="chooseFolder">选择目录</button></div>
+    <div class="actions"><small role="status" id="prefsNotice"></small><button class="primary" type="submit">保存设置</button></div>
+  </form>
+</dialog>
 <dialog id="focusSetup">
   <form id="clockForm">
     <div class="heading"><h2>选择专注方式</h2><button type="button" class="link" data-close aria-label="关闭">×</button></div>

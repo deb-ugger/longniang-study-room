@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ipcMain, Menu, screen, shell, Tray } = require("electron")
+const { app, BrowserWindow, clipboard, ipcMain, dialog, screen, shell } = require("electron")
 const path = require("node:path")
 const {spawn} = require("node:child_process")
 const fs = require("node:fs")
@@ -8,7 +8,7 @@ const preferences = {
     contextIsolation: true, nodeIntegration: false, sandbox: true,
 }
 const extensions = path.join(__dirname, "../dist_prod")
-const channels = ["enable", "mode", "days", "classify", "studying", "browsers", "size", "display", "focus.start", "focus.pause", "focus.resume", "focus.stop", "focus.skip"]
+const channels = ["options", "export", "allow", "autostart", "dnd", "petHidden", "enable", "mode", "days", "classify", "studying", "browsers", "size", "display", "focus.start", "focus.pause", "focus.resume", "focus.stop", "focus.skip"]
 
 function createStudio({report, send, getSize, fail}) {
     let exiting = false
@@ -29,7 +29,7 @@ function createStudio({report, send, getSize, fail}) {
             }
             if (changes[key]) icons.set(key,changes[key])
         }
-        if (!panel.isDestroyed()) panel.webContents.send("studio","icons",changes)
+        if (active && !panel.isDestroyed()) panel.webContents.send("studio","icons",changes)
     }
     let popup
     let menuArea
@@ -61,6 +61,45 @@ function createStudio({report, send, getSize, fail}) {
 
     // A hidden window may still report isMinimized() on Windows.
     let hidden = false
+    let active = false
+    let connected = false
+    let loaded = false
+    const command = (key, value) => report(JSON.stringify([key, value]))
+    function syncPanel(force = false) {
+        if (exiting || panel.isDestroyed()) return
+        const show = loaded && !hidden && panel.isVisible() && !panel.isMinimized()
+        if (!force && active === show) return
+        active = show
+        if (connected) command("panelVisible", active)
+        if (!loaded) return
+        panel.webContents.send("studio","panelVisible",active)
+        if (active) {
+            if (latest) panel.webContents.send("studio","stats",latest)
+            panel.webContents.send("studio","icons",Object.fromEntries(icons))
+        }
+    }
+    function connectedToMonitor() {
+        connected = true
+        tray.reportStartup()
+        syncPanel(true)
+    }
+    let choosing = false
+    async function chooseFolder() {
+        if (choosing) return
+        choosing = true
+        try {
+            const result = await dialog.showOpenDialog(panel, {
+                title:"选择 Obsidian 导出目录", properties:["openDirectory","createDirectory"],
+            })
+            if (!result.canceled && result.filePaths.length && !panel.isDestroyed()) {
+                panel.webContents.send("studio","folderSelected",result.filePaths[0])
+            }
+        } catch {
+            if (!panel.isDestroyed()) panel.webContents.send("studio","error","无法打开目录选择窗口")
+        } finally {
+            choosing = false
+        }
+    }
     function hidePanel() {
         hidden = true
         panel.flashFrame(false)
@@ -152,6 +191,8 @@ function createStudio({report, send, getSize, fail}) {
     }
 
     function handle(command,value) {
+        if (command==="pulse") return tray.pulse(value)
+        if (command==="autostart") return tray.autostart(value)
         if (command==="window") {
             if (value==="hide") return hidePanel()
             if (value==="minimize") {
@@ -177,14 +218,14 @@ function createStudio({report, send, getSize, fail}) {
                 panel.once("focus",()=>panel.flashFrame(false))
             }
         }
-        if (["search","filter","expand","chime","error"].includes(command)) {
+        if (["search","filter","expand","chime","error","notice"].includes(command)) {
             panel.webContents.send("studio",command,value)
             return
         }
         if (command==="icons") return void updateIcons(value)
         if (command==="stats") {
             latest = value
-            if (!panel.isDestroyed()) panel.webContents.send("studio","stats",value)
+            if (active && !panel.isDestroyed()) panel.webContents.send("studio","stats",value)
         } else if (command==="remind") {
             if (reminder && !reminder.isDestroyed()) reminder.close()
             const w = reminder = make("reminder",{width:376,height:195,
@@ -221,6 +262,7 @@ function createStudio({report, send, getSize, fail}) {
             if (!origin.isVisible()) origin.show()
             return
         }
+        if (origin===panel && command==="chooseFolder") return void chooseFolder()
         if (channels.includes(command)) report(JSON.stringify([command,value]))
         if (command==="open") open()
         if (command==="exit") {
@@ -247,14 +289,12 @@ function createStudio({report, send, getSize, fail}) {
         width:Math.min(area.width,Math.round(1060*scale)),height:Math.min(area.height,Math.round(790*scale)),
         minWidth:820,minHeight:610,backgroundColor:"#faf7ff",title:"龙娘自习室",
     })
-    const tray = new Tray(path.join(__dirname, "longniang.ico"))
-    tray.setToolTip("龙娘自习室")
-    tray.on("click", open)
-    tray.setContextMenu(Menu.buildFromTemplate([
-        { label: "打开自习室", click: open },
-        { type: "separator" },
-        { label: "退出自习室", click: () => handle("window", "confirmExit") },
-    ]))
+    const tray = require("./tray.cjs")({
+        open, command, exit:()=>handle("window","confirmExit"), notice:text=>handle("notice", text),
+    })
+    for (const name of ["show","hide","restore","minimize"]) {
+        panel.on(name,()=>syncPanel())
+    }
     panel.webContents.setZoomFactor(scale)
     centerReminder()
     for(const event of ["move","resize","restore"]) panel.on(event,centerReminder)
@@ -265,19 +305,19 @@ function createStudio({report, send, getSize, fail}) {
     })
     panel.on("resize",()=>panel.webContents.setZoomFactor(Math.min(scale,panel.getContentSize()[0]/820,panel.getContentSize()[1]/610)))
     panel.webContents.on("did-finish-load",()=>{
-        if(latest) handle("stats",latest)
-        panel.webContents.send("studio","icons",Object.fromEntries(icons))
+        loaded = true
+        syncPanel(true)
     })
     panel.once("ready-to-show",()=>{
-        if (process.env.DRAGON_QUIET_START) panel.minimize()
+        if (process.env.DRAGON_QUIET_START) hidePanel()
         else open()
     })
     prepareMenu()
     function shutdown() {
         exiting = true
         clearInterval(poll)
-        if (!tray.isDestroyed()) tray.destroy()
+        tray.destroy()
     }
-    return {menu, handle, shutdown}
+    return {menu, handle, shutdown, connectedToMonitor}
 }
 module.exports = createStudio

@@ -147,7 +147,7 @@ function visibleRows(){
             visible.push({...site,key,site:true,split,expanded:details.has(key)})
             if(split && details.has(key)){
                 for(const [host,times] of domains){
-                    const historical=host==="bilibili.com" && !times.total
+                    const historical=!!times.legacy
                     visible.push({key:key+"/"+host,host:historical?"早期未区分的播放":host,
                         detail:true,source:row.source,...times})
                 }
@@ -372,7 +372,7 @@ function draw(){
     $("stateText").textContent=data.enabled?"监督中":"已暂停"
     $("headline").textContent=!data.enabled?"歇一会儿吧":data.current?"小龙陪你专心一会儿":"今天，从哪儿接着学？"
     $("activity").textContent=!data.enabled?"准备好了，再一起出发。":data.current?"当前 · "+data.current:data.playing.length?"正在播放 · "+data.playing.join("、"):"等你切到网页或应用"
-    $("hint").textContent=data.playing.length?"正在播放 · "+data.playing.join("、"):"媒体播放单独统计，前台总时长只计一次"
+    $("hint").textContent=data.options?.dnd?"勿扰模式已开启":"娱乐满 30 秒、2 分钟、5 分钟提醒，10 分钟"+(data.options?.block?"拦截":"可选拦截")
     for (const [name,status] of Object.entries(data.browsers)){
         const label=$(name.toLowerCase())
         label.className=status==="已连接"?"online":status==="请重载"?"legacy":""
@@ -399,9 +399,153 @@ $("leaveStudio").onclick=()=>{
     send("confirmedExit")
 }
 for(const b of document.querySelectorAll("[data-close]"))b.onclick=()=>b.closest("dialog").close()
+function drawReview(){
+    const r=data.review
+    if(!r)return
+    $("reviewDate").textContent=r.day
+    $("reviewTime").textContent=time(r.study)
+    $("goalText").textContent="目标 "+r.goal+" 分钟 · "+Math.floor(r.study/60/r.goal*100)+"%"
+    $("goalProgress").max=r.goal*60
+    $("goalProgress").value=r.study
+    $("streak").textContent="连续学习 "+r.streak+" 天"
+    $("longest").textContent=time(r.longest)
+    $("distractions").textContent=r.count+" 次"
+    $("away").textContent=time(r.away)
+    $("average").textContent=r.average==null?"—":time(r.average)
+    const peak=Math.max(...r.hours)
+    const hour=r.hours.indexOf(peak)
+    $("peak").textContent=peak?hour+"–"+(hour+1)+" 时 · "+(peak<60?Math.round(peak)+" 秒":Math.floor(peak/60)+" 分钟"):"还没有学习记录"
+    const chart=$("hourChart")
+    r.hours.forEach((value,i)=>{
+        const bar=chart.children[i]||element("i")
+        bar.title=i+":00 – "+(i+1)+":00　"+time(value)
+        bar.dataset.label=i%3===0?String(i).padStart(2,"0"):""
+        bar.style.height=value?Math.max(5,value*100/peak)+"%":"0%"
+        bar.style.background=value===0?"#e8ddf8":value===peak?"#ee91aa":""
+        if(!bar.parentNode)chart.append(bar)
+    })
+}
+const ruleFields={domain:"域名",page:"指定页面",path:"网址路径",title:"网页标题",regex:"正则表达式",app:"应用名"}
+const examples={page:"www.bilibili.com/video/BV…/",domain:"bilibili.com",path:"/video/",title:"课程",regex:"匹配网址或标题",app:"code.exe"}
+function addRule(rule={}){
+    const list=$("rules")
+    const row=element("div")
+    function dropdown(entries,value,label){
+        const input=element("select")
+        input.setAttribute("aria-label",label)
+        for(const [key,title] of Object.entries(entries))input.add(new Option(title,key))
+        if(value)input.value=value
+        return input
+    }
+    const field=dropdown(ruleFields,rule.field,"匹配字段")
+    const match=element("input")
+    match.required=true
+    match.maxLength=160
+    match.value=rule.match||""
+    match.setAttribute("aria-label","匹配内容")
+    field.onchange=()=>match.placeholder=examples[field.value]
+    field.onchange()
+    const kind=dropdown(Object.fromEntries(kinds.map(k=>[k,k])),rule.kind,"分类")
+    row.append(field,match,kind)
+    for(const [text,label,action] of [
+        ["↑","上移",()=>row.previousElementSibling?.before(row)],
+        ["↓","下移",()=>row.nextElementSibling?.after(row)],
+        ["×","删除",()=>row.remove()],
+    ]){
+        const button=element("button",text)
+        button.type="button"
+        button.title=label
+        button.setAttribute("aria-label",label)
+        button.onclick=()=>{action();ruleOrder()}
+        row.append(button)
+    }
+    list.append(row)
+    if(!rule.field)match.focus()
+}
+function ruleOrder(){
+    const rows=$("rules").children
+    for(const row of rows){
+        row.children[3].disabled=!row.previousElementSibling
+        row.children[4].disabled=!row.nextElementSibling
+    }
+    $("addRule").disabled=rows.length>=40
+}
+const switches=["block","auto","dnd","petHidden"]
+$("addRule").onclick=()=>{addRule();ruleOrder()}
+$("openPrefs").onclick=()=>{
+    const cfg=data.options
+    for(const key of ["goal","idle","folder"])$(key).value=cfg[key]
+    for(const key of switches)$(key).checked=cfg[key]
+    $("autostart").checked=data.autostart
+    $("rules").replaceChildren()
+    cfg.rules.forEach(addRule)
+    ruleOrder()
+    $("prefsNotice").textContent=""
+    $("preferences").showModal()
+}
+$("prefsForm").onsubmit=event=>{
+    event.preventDefault()
+    const rules=Array.from($("rules").children,row=>{
+        const [field,match,kind]=row.children
+        return {field:field.value,match:match.value.trim(),kind:kind.value}
+    })
+    const cfg={rules,folder:$("folder").value.trim(),goal:$("goal").valueAsNumber,idle:$("idle").valueAsNumber}
+    for(const key of switches)cfg[key]=$(key).checked
+    if(cfg.auto&&!cfg.folder){
+        $("prefsNotice").textContent="请先选择导出目录"
+        return
+    }
+    send("options",cfg)
+    if($("autostart").checked!==!!data.autostart)send("autostart",$("autostart").checked)
+    $("prefsNotice").textContent="正在保存…"
+    pendingOptions=cfg
+}
+let pendingOptions
+$("preferences").onclose=()=>pendingOptions=null
+$("openReview").onclick=()=>{
+    drawReview()
+    $("exportNotice").textContent=""
+    $("review").showModal()
+}
+$("reviewPrefs").onclick=()=>$("openPrefs").click()
+$("exportToday").onclick=()=>{
+    if(!data.options.folder){
+        $("openPrefs").click()
+        $("prefsNotice").textContent="请先选择并保存导出目录"
+        return
+    }
+    send("export")
+}
+$("allow").onclick=()=>send("allow",300)
+function journalEvent(event,value){
+    if(event==="panelVisible"){
+        const video=document.querySelector(".mascot")
+        if(value&&!matchMedia("(prefers-reduced-motion: reduce)").matches)video.play().catch(()=>{})
+        else video.pause()
+    }
+    if(event==="folderSelected")$("folder").value=value
+    if(event==="notice"||event==="error"){
+        if(event==="error")pendingOptions=null
+        if($("preferences").open)$("prefsNotice").textContent=value
+        else if($("review").open)$("exportNotice").textContent=value
+        else if(event==="notice")toast(value)
+    }
+    if(event!=="stats")return
+    $("openPrefs").disabled=!value.options
+    $("openReview").disabled=!value.review
+    if($("review").open)drawReview()
+    $("allow").hidden=!value.options?.block
+    if(pendingOptions&&Object.keys(pendingOptions).every(k=>JSON.stringify(pendingOptions[k])===JSON.stringify(value.options[k]))){
+        $("preferences").close()
+        if($("review").open)$("exportNotice").textContent="设置已保存"
+        else toast("设置已保存")
+    }
+}
+
 window.studio.listen((event,value)=>{
     viewCommand(event,value)
     if(event==="stats"){data=value;draw()}
+    journalEvent(event,value)
     if(event==="icons"){
         for(const [key,url] of Object.entries(value))icons.set(key,url)
         drawRows()

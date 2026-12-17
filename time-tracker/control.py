@@ -3,6 +3,8 @@ import json
 import secrets
 import subprocess
 import sys
+import socket
+import os
 import time
 from concurrent.futures import Future
 from pathlib import Path
@@ -13,6 +15,8 @@ DATA = Path(__file__).resolve().parent / "dist_study_data"
 TOKEN = DATA / "control.key"
 BASE = "http://127.0.0.1:17849/api/"
 COMMANDS = {
+    "review":None,"export":None,"options":{"goal":120,"idle":180,"rules":[]},
+    "dnd":True,"petHidden":True,"autostart":False,"allow":300,
     "help": None, "status": None, "stats": 1, "enable": True,
     "mode": "web | desktop", "browsers": {"Edge":True,"Chrome":True},
     "size": "120 | 150 | 180 | 225 | 270 | 320", "say": "回来啦",
@@ -57,13 +61,13 @@ def api(handler, command, write):
           or not secrets.compare_digest(handler.headers.get("Authorization","").encode(),
                                          ("Bearer "+server.control_key).encode())):
         return reply(403,{"error":"Unauthorized"})
-    if not write and command not in ("help","status","stats"):
+    if not write and command not in ("help","status","stats","review"):
         return reply(405,{"error":"POST required"})
     try:
         body = {}
         if write:
             length = int(handler.headers.get("Content-Length","0"))
-            if not 0 <= length <= 16384:
+            if not 0 <= length <= 65536:
                 raise ValueError("请求过大")
             body = json.loads(handler.rfile.read(length) or b"{}")
             if not isinstance(body,dict):
@@ -73,7 +77,7 @@ def api(handler, command, write):
             command = body.get("command")
             if command == "quit":
                 value = None
-            if command not in ("size","window","display","quit") or (command=="window" and value!="open"):
+            if command not in ("size","window","display","quit","allow") or (command=="window" and value!="open"):
                 return reply(403,{"error":"Unsupported pet command"})
         if command not in COMMANDS:
             return reply(404,{"error":"Unknown operation"})
@@ -94,19 +98,38 @@ def call(command, value=None):
     if command == "help":
         return dict(endpoint=BASE,commands=COMMANDS,reactions=REACTIONS,
                     usage='python control.py <command> [JSON value] | python control.py launch')
-    if command == "launch":
-        try:
-            return call("window","open")
-        except (FileNotFoundError,URLError):
-            subprocess.Popen([str(Path(sys.executable).with_name("pythonw.exe")),str(DATA.parent/"study.py")],
-                             cwd=DATA.parent,creationflags=subprocess.CREATE_NO_WINDOW)
-            for _ in range(30):
-                time.sleep(.3)
+    if command in ("launch","launch-hidden"):
+        # Windows may take two seconds to reject a loopback connection.
+        # Probe briefly; never spawn a duplicate in response to a busy live service.
+        def listening():
+            try:
+                with socket.create_connection(("127.0.0.1",17849),timeout=.12):
+                    return True
+            except OSError:
+                return False
+        if listening():
+            return call("status") if command=="launch-hidden" else call("window","open")
+        env=os.environ.copy()
+        if command=="launch-hidden":
+            env["DRAGON_QUIET_START"]="1"
+        child=subprocess.Popen([str(Path(sys.executable).with_name("pythonw.exe")),str(DATA.parent/"study.py")],
+                               cwd=DATA.parent,env=env,creationflags=subprocess.CREATE_NO_WINDOW)
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            time.sleep(.1)
+            if listening():
                 try:
-                    return call("status")
-                except (FileNotFoundError,URLError):
-                    continue
-            raise TimeoutError("启动超时")
+                    state=call("status")
+                    if state.get("ready"):
+                        return state
+                except HTTPError as exc:
+                    if exc.code!=503:
+                        raise
+                except URLError:
+                    pass
+            if child.poll() is not None:
+                break
+        raise TimeoutError("启动超时")
     key = TOKEN.read_text(encoding="ascii").strip()
     request = Request(BASE+command, data=json.dumps({"value":value}).encode(),
                       headers={"Authorization":"Bearer "+key,"Content-Type":"application/json"})

@@ -153,3 +153,50 @@ dialog p{margin:14px 0;line-height:1.8;color:var(--dim)}
 #clockError{color:#b04c70}
 #message{position:fixed;bottom:36px;left:50%;transform:translateX(-50%);background:#563e78;color:white;z-index:10;padding:12px 20px;border-radius:22px;box-shadow:0 5px 18px #38235036}
 @media(max-height:700px){.controls{gap:7px}#timeActions{margin-top:5px}h1{margin:2px 0}#timeActions button{padding:3px 11px}.controls>.primary{padding:6px 11px}}
+
+/* Daily journal and preferences share the dashboard's lavender palette. */
+#utilities{display:flex;gap:5px;flex:none}
+#utilities button{font-weight:600;color:#65439d;padding:5px 11px;font-size:13px;background:#ede3fc}
+#utilities button:hover{background:#e3d4ff}
+#allow{padding:4px 10px;white-space:nowrap}
+footer{gap:8px}
+footer #hint{flex:1;max-width:none}
+@media(max-width:860px){header{gap:7px;padding-left:12px}#connection{gap:6px}#utilities button{padding-inline:7px}}
+@media(max-width:740px){#connection span{display:none}}
+.journal{width:min(590px,92vw);padding:19px 25px}
+.journal h2{font-size:20px}
+.journal .heading [data-close]{font-size:22px}
+.journal .actions{margin-bottom:8px}
+.journal .actions .primary{flex:none}
+.journal [role=status]{display:block;overflow-wrap:anywhere;color:#774794}
+#reviewDate{margin-right:auto}
+.achievement{display:grid;grid-template-columns:auto 1fr;align-items:baseline;gap:4px 14px;margin:10px 0 12px;padding:16px 20px;border-radius:19px;background:linear-gradient(118deg,#ede3ff,#fff1f6)}
+.achievement small,.achievement progress,#streak{grid-column:1/-1}
+.achievement strong{font-size:26px;color:#664394}
+.achievement span{font-size:13px}
+.achievement progress{width:100%;height:8px;appearance:none;margin:5px 0}
+.achievement progress::-webkit-progress-bar{border-radius:8px;background:#fff}
+.achievement progress::-webkit-progress-value{border-radius:8px;background:linear-gradient(90deg,#9874da,#e58ab1)}
+#hourChart{display:grid;grid-template-columns:repeat(24,1fr);gap:4px;height:80px;align-items:end;padding:4px 0 19px;background:repeating-linear-gradient(to top,transparent 0 18px,#efe7fb 18px 19px)}
+#hourChart i{position:relative;border-radius:6px 6px 2px 2px;min-height:0;background:#ae8ce4}
+#hourChart i::after{position:absolute;top:100%;left:0;content:attr(data-label);color:var(--dim);font:12px/20px "Segoe UI"}
+.measures{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0;padding:15px 0;border-block:1px solid var(--line)}
+.measures dt{font-size:12px;color:var(--dim)}
+.measures dd{margin:3px 0 0;font-size:17px;font-weight:700}
+#preferences input:not([type=checkbox]),#preferences select{width:100%;min-width:0;font:inherit;border:1px solid #ded3ed;border-radius:12px;background:white;color:inherit;padding:8px}
+#preferences input[type=checkbox]{appearance:none;vertical-align:middle;margin:0 7px 2px 0;width:17px;height:17px;border:1px solid #bba7d9;border-radius:6px;background:#fbf8ff;cursor:pointer}
+#preferences input[type=checkbox]:checked{background:#845aca;border-color:#845aca}
+#preferences input[type=checkbox]:checked::after{content:"";display:block;width:5px;height:9px;border:solid white;border-width:0 2px 2px 0;transform:translate(5px,1px) rotate(45deg)}
+@media(forced-colors:active){#preferences input[type=checkbox]{appearance:auto}}
+@media(prefers-reduced-motion:reduce){button{transition:none}button:hover,button:active{transform:none}}
+.numberRow,.switches{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.numberRow{margin:13px 0}
+.numberRow input{display:block;margin-top:5px}
+.switches{border-bottom:1px solid var(--line);padding-bottom:14px}
+#prefsForm{font-size:13px}
+#prefsForm .heading{margin-top:8px}
+#rules{display:grid;gap:6px;max-height:175px;overflow:auto;margin-top:6px}
+#rules>div{display:grid;align-items:center;grid-template-columns:98px 1fr 78px repeat(3,28px);gap:4px}
+#rules button{padding:6px 0}
+#rules button:disabled{cursor:default;opacity:.4}
+.destination{display:grid;grid-template-columns:1fr auto;gap:8px}

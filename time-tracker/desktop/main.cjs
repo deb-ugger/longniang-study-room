@@ -135,7 +135,13 @@ app.whenReady().then(() => {
     win.webContents.setWindowOpenHandler(() => ({action: "deny"}))
     win.webContents.on("will-navigate", e => e.preventDefault())
     win.webContents.on("render-process-gone", (_, info) => fail(info.reason))
-    ipcMain.on("ready", () => { ready = true; configure(); report("ready") })
+    ipcMain.on("ready", event => {
+        if (event.sender !== win.webContents) return
+        ready = true
+        configure()
+        report("ready")
+        studio.connectedToMonitor()
+    })
     studio = require("./studio.cjs")({report, send, getSize: () => size, fail})
     ipcMain.on("menu", (event, groups, point) => {
         if (event.sender === win.webContents) studio.menu(groups,point)

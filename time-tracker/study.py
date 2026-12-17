@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import psutil
+from review import DEFAULTS, Journal, classify
 from control import api, init_token
 
 ROOT = Path(__file__).resolve().parent
@@ -101,7 +102,8 @@ class ActivityHandler(BaseHTTPRequestHandler):
             return api(self,self.path[5:],False)
         if self.path != "/state" or not self.authorized():
             return self.send_error(403)
-        data = json.dumps(dict(web=self.server.web, enabled=self.server.enabled, mood=self.server.mood,
+        data = json.dumps(dict(web=self.server.web, petHidden=self.server.pet_hidden,
+                               intervention=self.server.intervention,allowUntil=self.server.allow_until, enabled=self.server.enabled, mood=self.server.mood,
                                browserOptions=self.server.browser_options, size=self.server.size,
                                focus=self.server.focus, displays=getattr(self.server,"displays",[]),
                                events=[e for e in self.server.pet_events if time.time()-e["at"]<6],
@@ -122,7 +124,7 @@ class ActivityHandler(BaseHTTPRequestHandler):
             return self.send_error(403)
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if not 0 < size <= 4096:
+            if not 0 < size <= 32768:
                 return self.send_error(400)
             data = json.loads(self.rfile.read(size))
             browser, host, title = data["browser"], data["host"], data["title"]
@@ -130,15 +132,25 @@ class ActivityHandler(BaseHTTPRequestHandler):
                     or (host and not re.fullmatch(r"[\w.:\[\]-]{1,255}", host))
                     or not isinstance(title, str) or len(title) > 120):
                 return self.send_error(400)
+            path = data.get("path","")
+            if not isinstance(path,str) or len(path)>512:
+                return self.send_error(400)
+            path=path.partition("?")[0].partition("#")[0]
+            # Keep the stored text safe even if a title ended mid-surrogate.
+            title=title.encode("utf8","replace").decode("utf8")
             media = {entry["host"] for entry in data.get("media", [])
                      if re.fullmatch(r"[\w.:\[\]-]{1,255}", entry["host"])}
-        except (KeyError, ValueError, TypeError):
+        except (KeyError, ValueError, TypeError, AttributeError):
             return self.send_error(400)
+        version = data.get("version")
+        if version==3:
+            self.server.modern.add(browser)
+        else:
+            self.server.modern.discard(browser)
+        # One immutable snapshot per browser. Never pair a new page with old media.
         if self.server.enabled:
-            if data.get("version") == 2:
-                self.server.modern.add(browser)
-            self.server.latest[browser] = (time.monotonic(), host, " ".join(title.split()))
-            self.server.media[browser] = media
+            self.server.latest[browser] = (time.monotonic(), host, " ".join(title.split()),
+                                           media, path, bool(data.get("excluded")))
         self.send_response(204)
         self.end_headers()
 
@@ -153,7 +165,9 @@ class LocalServer(ThreadingHTTPServer):
         self.browser_options = dict.fromkeys(BROWSERS.values(),True)
         self.pet_events = []
         self.latest = {}
-        self.media = {}
+        self.intervention = []
+        self.allow_until = 0
+        self.pet_hidden = False
         self.modern = set()
         self.enabled = False
         self.web = True
@@ -183,75 +197,109 @@ class Monitor:
             CREATE TABLE IF NOT EXISTS labels (
                 host TEXT, title TEXT, kind TEXT, PRIMARY KEY(host, title));
         """)
+        self.db.execute("""CREATE TABLE IF NOT EXISTS overlap(
+            day TEXT, source TEXT, host TEXT, seconds REAL, PRIMARY KEY(day,source,host))""")
+        self.journal=Journal(self.db)
+        self.options=dict(DEFAULTS)
+        self.last_flush=time.monotonic()
         self.playing = set()
         self.rules = dict(self.db.execute("SELECT host,kind FROM site_rules"))
         self.labels = {(h, t): k for h, t, k in self.db.execute("SELECT * FROM labels")}
         self.current = None
         self.streak = 0
         self.last_play = 0
-        self.next_alert = 120
+        self.next_alert = 30
         self.last_tick = time.monotonic()
 
     def enable(self, active):
         self.server.enabled = active
         self.server.remind_until = 0
         self.server.latest.clear()
-        self.server.media.clear()
+        self.flush()
+        self.journal.reset()
         self.playing.clear()
         self.current = None
         self.streak = 0
-        self.next_alert = 120
+        self.next_alert = 30
         self.last_tick = time.monotonic()
 
+    def flush(self):
+        self.db.commit()
+        self.last_flush=time.monotonic()
+
     def sample(self, now, process, idle):
-        elapsed = now - self.last_tick
-        self.last_tick = now
-        self.current = None
-        if now - self.last_play > 30:
-            self.streak = 0
-            self.next_alert = 120
-        if not self.server.enabled or not 0 < elapsed < 3:
-            return False
-        # Visible media on another monitor is tracked separately from foreground time.
+        elapsed=now-self.last_tick
+        self.last_tick=now
+        before=self.current
+        self.current=None
         self.playing.clear()
-        if process in ("lockapp.exe", "logonui.exe"):
+        if now-self.last_play>30:
+            self.streak=0
+            self.next_alert=30
+        if not self.server.enabled or not 0<elapsed<3 or process in ("lockapp.exe","logonui.exe"):
+            self.journal.reset()
+            self.flush()
             return False
-        with self.db:
-            for browser, (stamp, _, _) in list(self.server.latest.items()):
-                if now-stamp > 3.5:
-                    continue
-                for host in sorted(self.server.media.get(browser, ())):
-                    key = site_key(host)
-                    self.playing.add(key)
-                    self.db.execute("""INSERT INTO playback VALUES(?,?,?,?)
+        day=date.today().isoformat()
+        snapshots=self.server.latest.copy()
+        for browser, snap in snapshots.items():
+            if now-snap[0]>3.5:
+                continue
+            seen=set()
+            for domain in snap[3]:
+                key=site_key(domain)
+                self.playing.add(key)
+                self.db.execute("""INSERT INTO playback VALUES(?,?,?,?)
+                    ON CONFLICT(day,source,host) DO UPDATE SET seconds=seconds+excluded.seconds""",
+                    (day,browser,domain,elapsed))
+                if key in seen:
+                    self.db.execute("""INSERT INTO overlap VALUES(?,?,?,?)
                         ON CONFLICT(day,source,host) DO UPDATE SET seconds=seconds+excluded.seconds""",
-                        (date.today().isoformat(), browser, host, elapsed))
+                        (day,browser,key,elapsed))
+                seen.add(key)
+        title=path=""
+        host=None
         if process in BROWSERS:
-            source = BROWSERS[process]
-            stamp, host, title = self.server.latest.get(source, (-10, "", ""))
-            if now - stamp > 3.5 or not host:
-                return False
+            source=BROWSERS[process]
+            snap=snapshots.get(source)
+            if not snap or now-snap[0]>3.5:
+                if idle<=self.options["idle"]:
+                    source, host="应用","未识别 · "+source
+            elif not snap[5] and snap[1] and (idle<=self.options["idle"] or snap[1] in snap[3]):
+                _,host,title,_,path,_=snap
+        elif process and idle<=self.options["idle"] and process not in ("pythonw.exe","python.exe"):
+            source,host="应用",process
+        if host:
+            key=site_key(host)
+            rule=classify(self.options["rules"],host,title,path,source=="应用")
+            kind=self.labels.get((host,title),rule or category(host,title))
+            effective=self.rules.get(key,kind)
+            self.current=(source,host,title,effective)
+            # Separate a rule's result from the original title without saving URL paths.
+            stored=title if not rule else title+"\x1f"+kind
+            self.db.execute("""INSERT INTO usage VALUES(?,?,?,?,?,?)
+                ON CONFLICT(day,source,host,title) DO UPDATE SET
+                seconds=seconds+excluded.seconds,kind=excluded.kind""",
+                (day,source,host,stored,kind,elapsed))
+            self.journal.add(effective,elapsed,day,time.localtime().tm_hour)
         else:
-            if not process or idle > 180 or process in ("pythonw.exe", "python.exe", "lockapp.exe", "logonui.exe"):
-                return False
-            source, host, title = "应用", process, ""
-        kind = self.labels.get((host, title), category(host, title))
-        effective_kind = self.rules.get(site_key(host), kind)
-        self.current = (source, host, title, kind)
-        with self.db:
-            self.db.execute("""
-                INSERT INTO usage VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(day, source, host, title) DO UPDATE SET
-                    seconds=seconds+excluded.seconds, kind=excluded.kind
-            """, (date.today().isoformat(), *self.current, elapsed))
-        self.current = (source, host, title, effective_kind)
-        if effective_kind == "娱乐":
-            self.streak += elapsed
-            self.last_play = now
-            if self.streak >= self.next_alert:
-                self.next_alert += 180
+            self.journal.reset()
+        if before!=self.current or now-self.last_flush>=5:
+            self.flush()
+        if self.current and self.current[3]=="娱乐":
+            self.streak+=elapsed
+            self.last_play=now
+            if self.streak>=self.next_alert:
+                self.next_alert=120 if self.next_alert==30 else self.next_alert+180
                 return True
         return False
+
+    def connections(self):
+        now=time.monotonic()
+        return {browser:("已暂停" if not self.server.enabled else
+                         "离线" if now-self.server.latest.get(browser,(-100,))[0]>5 else
+                         "已连接" if browser in self.server.modern else "请重载")
+                for browser in BROWSERS.values()}
 
     def summary(self, days=1):
         today = date.today()
@@ -276,18 +324,21 @@ class Monitor:
                 SELECT source,host,sum(seconds) FROM playback
                 WHERE day BETWEEN ? AND ? GROUP BY source,host""", (dates[-days],dates[-1])):
             item, detail = group(source,host)
+            if host=="bilibili.com" and not detail["total"]:
+                detail["legacy"]=True
             item["media"] += seconds
             detail["media"] += seconds
+        for source,key,extra in self.db.execute("""SELECT source,host,sum(seconds) FROM overlap
+                WHERE day BETWEEN ? AND ? GROUP BY source,host""",(dates[-days],dates[-1])):
+            item=sites.get((source,key))
+            if item:
+                item["media"]=max(0,item["media"]-extra)
         for (source,key),item in sites.items():
             item["sources"] = [source]
             item["override"] = self.rules.get(key)
             item["total"] = sum(item["times"])
         rows = sorted(sites.values(), key=lambda item: (-item["total"], -item["media"], item["host"]))
-        now = time.monotonic()
-        browsers = {}
-        for browser in BROWSERS.values():
-            stamp, host, _ = self.server.latest.get(browser, (-100., "", ""))
-            browsers[browser] = "离线" if now-stamp > 5 else "已连接" if browser in self.server.modern else "请重载"
+        browsers = self.connections()
         return dict(rows=rows, history=history, days=days, browsers=browsers,
                     current=site_key(self.current[1]) if self.current else "",
                     enabled=self.server.enabled, web=self.server.web,
@@ -305,15 +356,16 @@ class Monitor:
                 self.db.execute("INSERT OR REPLACE INTO site_rules VALUES(?,?)", (key,kind))
                 self.rules[key] = kind
         self.streak = 0
-        self.next_alert = 120
+        self.next_alert = 30
 
     def relabel(self, host, title, kind):
         self.labels[host, title] = kind
         with self.db:
             self.db.execute("INSERT OR REPLACE INTO labels VALUES(?,?,?)", (host, title, kind))
-            self.db.execute("UPDATE usage SET kind=? WHERE host=? AND title=?", (kind, host, title))
+            self.db.execute("UPDATE usage SET kind=? WHERE host=? AND (title=? OR substr(title,1,?)=?)",
+                            (kind, host, title, len(title)+1,title+"\x1f"))
         self.streak = 0
-        self.next_alert = 120
+        self.next_alert = 30
 
     def rows(self, day=None):
         return self.db.execute("""

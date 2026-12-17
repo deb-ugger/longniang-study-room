@@ -15,7 +15,7 @@ export async function openStudio() {
         const response = await fetch("http://127.0.0.1:17849/pet", {
             method: "POST", headers: { "Content-Type": "application/json", "X-Study-Key": key },
             body: JSON.stringify({ command: "window", value: "open" }),
-            signal: AbortSignal.timeout(4500), redirect: "error", cache: "no-store",
+            signal: AbortSignal.timeout(1200), redirect: "error", cache: "no-store",
         }).catch(() => null)
         if (!response) {
             const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key))

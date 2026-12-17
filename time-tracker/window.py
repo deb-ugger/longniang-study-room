@@ -1,5 +1,7 @@
 """Keep sampling independent of the Electron dashboard and its pet window."""
 import ctypes
+from datetime import date
+from review import validate
 import hashlib
 import sys
 import winreg
@@ -40,6 +42,11 @@ class Studio:
 
     def configure(self):
         self.focus = Session()
+        self.visible = False
+        self.autostart = False
+        self.report_day = date.today()
+        self.reported = None
+        self.block_until=0
         self.server.focus = self.focus.snapshot()
         self.settings = DATA / "preferences.json"
         saved = json.loads(self.settings.read_text(encoding="utf8")) if self.settings.exists() else {}
@@ -48,6 +55,9 @@ class Studio:
         self.fullscreen = []
         self.server.size = saved.get("size", last.get("size",180))
         self.server.browser_options = {b:saved.get("browsers",{}).get(b,True) for b in BROWSERS.values()}
+        self.options=validate(saved.get("options",{}),restoring=True)
+        self.monitor.options=self.options
+        self.server.pet_hidden=self.options["petHidden"]
         self.server.pet_events = []
         self.displays = []
         self.position = last
@@ -57,14 +67,41 @@ class Studio:
 
     def save_preferences(self):
         temp = self.settings.with_suffix(".tmp")
-        temp.write_text(json.dumps({"size":self.server.size,"browsers":self.server.browser_options}),encoding="utf8")
+        temp.write_text(json.dumps({"size":self.server.size,"browsers":self.server.browser_options,"options":self.options}),encoding="utf8")
         temp.replace(self.settings)
+
+    def review(self):
+        return self.monitor.journal.snapshot(self.options["goal"])
+
+    def export_review(self, day=None):
+        folder=self.options["folder"] or str(DATA/"reviews")
+        if not self.options["folder"]:
+            (DATA/"reviews").mkdir(exist_ok=True)
+        try:
+            return self.monitor.journal.export(folder,self.options["goal"],day)
+        except OSError as exc:
+            raise ValueError("无法写入复盘目录，请检查目录权限") from exc
+
+    def auto_review(self, day):
+        if not self.options["auto"] or self.reported==day:
+            return
+        if not self.monitor.journal.snapshot(self.options["goal"],day)["study"]:
+            return
+        marker=DATA/"review-day.txt"
+        try:
+            if marker.exists() and marker.read_text(encoding="utf8")==str(day):
+                return
+            self.export_review(day)
+            self.reported=day
+            marker.write_text(str(day),encoding="utf8")
+        except (ValueError,OSError) as exc:
+            self.send("error",str(exc))
 
     def status(self):
         return dict(enabled=self.server.enabled,mode="web" if self.server.web else "desktop",
                     browsers=self.server.browser_options,size=self.server.size,fullscreen=self.fullscreen,focus=self.focus.snapshot(),
                     displays=self.displays,position=self.position,view=self.view,days=self.days,
-                    connections=self.monitor.summary()["browsers"],playing=sorted(self.monitor.playing),
+                    connections=self.monitor.connections(),options=self.options,autostart=self.autostart,review=self.review(),playing=sorted(self.monitor.playing),
                     current=self.monitor.current[1] if self.monitor.current else None,
                     extension=str(DIST),ready=self.channel is not None)
 
@@ -76,6 +113,8 @@ class Studio:
                 dict(id=str(time.time_ns()),at=now,command=command,value=value)]
 
     def announce(self, message):
+        if self.options["dnd"]:
+            return
         self.pet_event("say",message)
         self.pet_event("react","18" if self.focus.phase=="idle" else "01")
         self.send("chime",message)
@@ -85,7 +124,35 @@ class Studio:
             return dict(commands=COMMANDS,reactions=REACTIONS)
         if command=="status":
             return self.status()
-        if command in ("stats","days"):
+        if command=="review":
+            return self.review()
+        if command in ("dnd","petHidden"):
+            command,value="options",{command:value}
+        if command=="options":
+            if not isinstance(value,dict):
+                raise ValueError("设置必须是对象")
+            self.options=validate({**self.options,**value},restoring="folder" not in value)
+            self.monitor.options=self.options
+            self.server.pet_hidden=self.options["petHidden"]
+            self.save_preferences()
+            self.send("show",not self.server.web and not self.server.pet_hidden)
+            if self.options["dnd"]:
+                self.send("dismiss")
+                self.server.remind_until=0
+            if not self.options["block"] or self.options["dnd"]:
+                self.server.intervention=[]
+        elif command=="autostart" and type(value) is bool:
+            self.send(command,value)
+        elif command=="export":
+            path=self.export_review()
+            self.send("notice","复盘已写入 "+path)
+            return dict(ok=True,path=path)
+        elif command=="allow" and value==300:
+            self.server.allow_until=time.time()+300
+            self.server.intervention=[]
+            self.monitor.streak=0
+            self.monitor.next_alert=30
+        elif command in ("stats","days"):
             if value is None and command=="stats":
                 value=self.days
             if type(value) is not int or value not in (1,7):
@@ -96,11 +163,14 @@ class Studio:
         elif command=="enable" and isinstance(value,bool):
             if value!=self.server.enabled:
                 self.monitor.enable(value)
+                self.server.intervention=[]
                 self.send("react","01" if value else "14")
                 self.send("dismiss")
         elif command=="mode" and value in ("web","desktop"):
             self.mode_file.write_text(value)
             self.server.web=value=="web"
+            self.server.pet_hidden=self.options["petHidden"]=False
+            self.save_preferences()
             self.send("show",not self.server.web)
         elif command=="browsers" and isinstance(value,dict) and value:
             if not all(k in self.server.browser_options and isinstance(v,bool) for k,v in value.items()):
@@ -141,6 +211,8 @@ class Studio:
             self.send("dismiss")
         elif command=="window" and value in ("open","hide","minimize","maximize","restore","guide","closeDialog","focus","menu"):
             self.send("window",value)
+            if value=="open":
+                return {"ok":True}
         elif command=="filter" and value in ("全部","网站","应用") or command=="search" and isinstance(value,str):
             self.view[command]=value
             self.send(command,value)
@@ -166,7 +238,7 @@ class Studio:
         listener.listen(1)
         listener.settimeout(18)
         binary = ROOT / "node_modules/electron/dist/electron.exe"
-        env = dict(os.environ, DRAGON_PORT=str(listener.getsockname()[1]), DRAGON_TOKEN=token)
+        env = dict(os.environ, DRAGON_LAUNCHER=os.path.join(os.path.dirname(sys.executable),"pythonw.exe"), DRAGON_PORT=str(listener.getsockname()[1]), DRAGON_TOKEN=token)
         if fullscreen_areas(None):
             env["DRAGON_QUIET_START"] = "1"
         env.pop("ELECTRON_RUN_AS_NODE", None)
@@ -203,7 +275,17 @@ class Studio:
         if self.mood != self.server.mood:
             self.mood = self.server.mood
             self.send("mood", self.mood)
+        review=self.review() if self.visible else None
+        today=review["study"] if review else self.monitor.db.execute(
+            "SELECT coalesce(sum(study),0) FROM daily_review WHERE day=?", (date.today().isoformat(),)
+        ).fetchone()[0]
+        self.send("pulse",dict(enabled=self.server.enabled, web=self.server.web,
+                               dnd=self.options["dnd"],petHidden=self.server.pet_hidden,
+                               study=today,focus=self.focus.snapshot()))
+        if not self.visible:
+            return
         snapshot = self.monitor.summary(self.days)
+        snapshot.update(options=self.options,review=review,autostart=self.autostart)
         snapshot.update(size=self.server.size,browserOptions=self.server.browser_options,focus=self.focus.snapshot())
         self.send("stats", snapshot)
         if self.icons is not None and (self.icon_task is None or self.icon_task.done()):
@@ -232,12 +314,19 @@ class Studio:
             self.fullscreen = fullscreen_areas(self.process.pid)
             self.send("fullscreen", self.fullscreen)
             self.send("size", self.server.size)
-            self.send("show", not self.server.web)
+            self.send("show", not self.server.web and not self.server.pet_hidden)
             self.refresh()
             return
         command, value = json.loads(event)
+        if command in ("panelVisible","autostartInfo"):
+            if command=="panelVisible":
+                self.visible=bool(value)
+            else:
+                self.autostart=bool(value)
+            self.refresh()
+            return
         if command == "petLayer":
-            if (self.running and conn is self.channel and not self.server.web
+            if (self.running and conn is self.channel and not self.server.web and not self.server.pet_hidden
                     and value["fullscreen"] == [list(rect) for rect in self.fullscreen]):
                 restore_pet_layer(value["hwnd"], self.process.pid, self.fullscreen)
             return
@@ -248,7 +337,7 @@ class Studio:
             return
         try:
             self.execute(command,value)
-        except (ValueError, KeyError, TypeError) as exc:
+        except (ValueError, KeyError, TypeError, OSError) as exc:
             self.send("error",str(exc))
 
     def tick(self):
@@ -256,13 +345,40 @@ class Studio:
         self.server.focus=self.focus.snapshot()
         if message:
             self.announce(message)
-        if self.monitor.sample(time.monotonic(), foreground(self.process.pid), idle_seconds()):
-            source, host, title, _ = self.monitor.current
-            self.notice = host, title
-            if self.server.web and source in ("Edge","Chrome"):
-                self.server.remind_until = time.monotonic() + 12
+        today=date.today()
+        if today!=self.report_day:
+            self.auto_review(self.report_day)
+            self.report_day=today
+        monitor=self.monitor
+        alert=monitor.sample(time.monotonic(), foreground(self.process.pid), idle_seconds())
+        quiet=(self.options["dnd"] or self.focus.phase=="break" or self.focus.paused is not None
+               or time.time()<self.server.allow_until)
+        if quiet:
+            monitor.streak=0
+            monitor.next_alert=30
+        if quiet or not self.server.enabled or not self.options["block"]:
+            self.server.intervention=[]
+        elif self.server.intervention and (time.monotonic()>=self.block_until or monitor.streak==0):
+            self.server.intervention=[]
+            monitor.streak=0
+            monitor.next_alert=30
+        elif not self.server.intervention and monitor.current and monitor.streak>=600 and monitor.current[3]=="娱乐":
+            source,host,_,_=monitor.current
+            if source in ("Edge","Chrome"):
+                self.server.intervention=[host]
+                self.block_until=time.monotonic()+300
+        if alert and not quiet and not self.server.intervention:
+            source,host,title,_=monitor.current
+            self.notice=host,title
+            if monitor.streak<120:
+                self.pet_event("say","刚刚那一页，咱们还接得上吗？")
+            elif self.server.web and source in ("Edge","Chrome"):
+                self.server.remind_until=time.monotonic()+12
+            elif monitor.streak<300 and not self.server.web and not self.server.pet_hidden:
+                self.send("react","knock")
+                self.send("say","敲敲桌子，回来接着学啦。")
             else:
-                self.send("remind", int(self.monitor.streak // 60))
+                self.send("remind",int(monitor.streak//60))
         self.refresh()
 
     def serve(self):
@@ -301,6 +417,8 @@ class Studio:
                 next_tick = time.monotonic()+1
 
     def close(self):
+        self.monitor.flush()
+        self.auto_review(self.report_day)
         self.icon_worker.shutdown(wait=False, cancel_futures=True)
         self.send("exit")
         try:

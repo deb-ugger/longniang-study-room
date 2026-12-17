@@ -47,3 +47,16 @@ HTTP 仅监听本机。发送 `POST http://127.0.0.1:17849/api/<命令>`，使�
 | quit | 默认弹出确认框。仅在明确要退出时传 true 直接退出。网页菜单始终要求确认。launch 是本地启动器命令 |
 
 仅网页模式下，已连接浏览器会在可见普通网页上接收动作。首次安装或更新本地扩展时，在对应浏览器的扩展管理页加载或重新加载 dist_prod，再刷新已打开的网页。
+
+## 稳定版复盘和设置
+
+- `review` 查询今日复盘。hours 为 24 项秒数，study、longest、away、average 以秒为单位，average 在无完成的回归时为 null。count 为分心次数，streak 为连续学习天数。
+- `options` 接受部分设置对象。goal 为 1–1440 分钟，idle 为 1–3600 秒。block、dnd、petHidden、auto 为布尔值，folder 为本机导出目录。rules 按顺序整体替换，最多 40 条，field 可选 domain、page、path、title、regex、app。正则匹配有超时限制。
+- `export` 导出复盘，未设置目录时写入 dist_study_data/reviews，返回 path。已有同名文件自动编号。
+- `allow 300` 暂时放行娱乐干预，不影响专注限制。`dnd`、`petHidden`、`autostart` 接受布尔值。开机自启状态以 Electron 回报的 status.autostart 为准。`launch-hidden` 是本地 CLI 的静默启动命令。
+
+```powershell
+python -X utf8 control.py review
+python -X utf8 control.py options '{"goal":90,"rules":[{"field":"title","match":"网络课程","kind":"学习"}]}'
+python -X utf8 control.py export
+```

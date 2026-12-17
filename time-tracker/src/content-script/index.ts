@@ -74,8 +74,8 @@ async function main() {
 // A navigation may race the reinjection after an extension reload. Only
 // initialize once per isolated world, even when both scripts reach the page.
 const scope = globalThis as typeof globalThis & { studyContentStarted?: boolean }
-if (!scope.studyContentStarted) {
+if (!scope.studyContentStarted && window.top === window && !chrome.extension?.inIncognitoContext) {
     scope.studyContentStarted = true
-    if (window.top === window && /^https?:$/.test(location.protocol)) initDragon()
+    if (/^https?:$/.test(location.protocol)) initDragon()
     void main()
 }
